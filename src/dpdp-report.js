@@ -15,6 +15,8 @@ const DISCLAIMER =
   "the DPDP Act, 2023 and the DPDP Rules, 2025 apply from 13 May 2027. Have a qualified advocate review your practices.";
 
 const fmtDate = (iso) => new Date(iso).toLocaleString("en-IN", { dateStyle: "long", timeStyle: "short" });
+const noticeLabel = (r) => r.privacyNoticeLabel || (r.privacyNoticeUrl ? "Found" : "Not found");
+const hasNoticeText = (r) => r.privacyNotice?.state === "found" || r.privacyNotice?.state === "unrecognised";
 const slug = (t) => t.replace(/^https?:\/\//, "").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase();
 const esc = (t) => String(t ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -156,7 +158,7 @@ export async function downloadDpdpDocx(report) {
         ["Overall risk", cell(report.risk, { text: { bold: true, color: RISK_COLOR[report.risk] } })],
         ["Compliance score", `${report.score}/100`],
         ["Score calculation", report.scoreFormula.text],
-        ["Privacy notice", report.privacyNoticeUrl || "Not found"],
+        ["Privacy notice", `${noticeLabel(report)}${report.privacyNoticeUrl ? ` (${report.privacyNoticeUrl})` : ""}`],
         ["Trackers on first load", `${report.trackers.length} compan${report.trackers.length === 1 ? "y" : "ies"}`],
         ["Cookies before any choice", `${report.cookies.length} (${report.cookies.filter((c) => c.tracking).length} tracking)`],
         ["Penalty categories involved", report.penaltyExposure.table.filter((r) => r.gaps.length).map((r) => `${r.provision} (${r.max.toLowerCase()})`).join("; ") || "None"],
@@ -199,7 +201,7 @@ export async function downloadDpdpDocx(report) {
   const appendix = [
     h1("Appendix A. Vendors receiving data"),
     report.vendors.length
-      ? table(["Company", "Type", "Named in notice", "Domains"], report.vendors.map((v) => [v.name, v.groupLabel, v.namedInNotice === true ? "Yes" : v.namedInNotice === false ? "No" : report.privacyNoticeUrl ? "—" : "No notice", v.domains.join(", ")]), [26, 22, 14, 38])
+      ? table(["Company", "Type", "Named in notice", "Domains"], report.vendors.map((v) => [v.name, v.groupLabel, v.namedInNotice === true ? "Yes" : v.namedInNotice === false ? "No" : hasNoticeText(report) ? "—" : "No notice", v.domains.join(", ")]), [26, 22, 14, 38])
       : p("No third-party vendors detected."),
     h2("Trackers on first load"),
     report.trackers.length
@@ -349,7 +351,7 @@ pre.fix { background: #0f172a; color: #a7f3d0; border-radius: 6pt; padding: 7pt 
 <tr><th style="width:32%">Overall risk</th><td><b style="color:#${RISK_COLOR[report.risk]}">${esc(report.risk)}</b></td></tr>
 <tr><th>Compliance score</th><td>${report.score}/100</td></tr>
 <tr><th>Score calculation</th><td>${esc(report.scoreFormula.text)}</td></tr>
-<tr><th>Privacy notice</th><td>${esc(report.privacyNoticeUrl || "Not found")}</td></tr>
+<tr><th>Privacy notice</th><td>${esc(`${noticeLabel(report)}${report.privacyNoticeUrl ? ` (${report.privacyNoticeUrl})` : ""}`)}</td></tr>
 <tr><th>Trackers on first load</th><td>${report.trackers.length}</td></tr>
 <tr><th>Cookies before any choice</th><td>${report.cookies.length} (${report.cookies.filter((c) => c.tracking).length} tracking)</td></tr>
 <tr><th>Penalty categories involved</th><td>${esc(report.penaltyExposure.table.filter((r) => r.gaps.length).map((r) => `${r.provision} (${r.max.toLowerCase()})`).join("; ") || "None")}</td></tr>
@@ -372,7 +374,7 @@ ${report.priorities.length ? `<table><thead><tr><th>#</th><th>Gap</th><th>Severi
 ${notes.length ? `<h3>Notes</h3>${notes.map((n) => `<p><b>${esc(n.title)}:</b> ${esc(n.detail)}</p>`).join("")}` : ""}
 
 <h2>Appendix A. Vendors receiving data</h2>
-${report.vendors.length ? `<table><thead><tr><th>Company</th><th>Type</th><th>Named in notice</th><th>Domains</th></tr></thead><tbody>${rows(report.vendors.map((v) => [esc(v.name), esc(v.groupLabel), v.namedInNotice === true ? "Yes" : v.namedInNotice === false ? '<b style="color:#be123c">No</b>' : report.privacyNoticeUrl ? "—" : "No notice", `<span class="mono">${esc(v.domains.join(", "))}</span>`]))}</tbody></table>` : "<p>No third-party vendors detected.</p>"}
+${report.vendors.length ? `<table><thead><tr><th>Company</th><th>Type</th><th>Named in notice</th><th>Domains</th></tr></thead><tbody>${rows(report.vendors.map((v) => [esc(v.name), esc(v.groupLabel), v.namedInNotice === true ? "Yes" : v.namedInNotice === false ? '<b style="color:#be123c">No</b>' : hasNoticeText(report) ? "—" : "No notice", `<span class="mono">${esc(v.domains.join(", "))}</span>`]))}</tbody></table>` : "<p>No third-party vendors detected.</p>"}
 <h3>Trackers on first load</h3>
 ${report.trackers.length ? `<table><thead><tr><th>Company</th><th>Type</th><th>Requests</th><th>Domains</th></tr></thead><tbody>${rows(report.trackers.map((t) => [esc(t.owner), esc(t.groupLabel), t.requests, `<span class="mono">${esc(t.domains.join(", "))}</span>`]))}</tbody></table>` : "<p>No known trackers detected.</p>"}
 
