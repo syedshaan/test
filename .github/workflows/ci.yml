@@ -26,6 +26,8 @@ jobs:
         run: |
           node --check api/draft-petition.js
           node --check api/consultation.js
+          node --check api/dpdp-scan.js
+          node --check api/_lib/dpdp-checks.js
           node --check api/_lib/http.js
           node --check api/_lib/legal-references.js
           node --check scripts/fetch-feeds.cjs
