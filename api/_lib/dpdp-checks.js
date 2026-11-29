@@ -191,8 +191,13 @@ export function runChecks(scan) {
   const findings = [];
   const add = (f) => findings.push({ evidence: [], recommendation: "", ...f });
 
-  const privacy = pages.privacy;
-  const N = privacy?.text || "";
+  // A page linked as the privacy policy that is readable but does not read as a privacy
+  // notice is still analysed: each notice element is scored against its actual text.
+  const unrecognisedNotice = !pages.privacy && unconfirmedNotice && unconfirmedNotice.words >= 150 ? unconfirmedNotice : null;
+  const unreadableNotice = !pages.privacy && unconfirmedNotice && !unrecognisedNotice ? unconfirmedNotice : null;
+  const privacy = pages.privacy || unrecognisedNotice;
+  const noticeState = pages.privacy ? "found" : unrecognisedNotice ? "unrecognised" : unreadableNotice ? "unreadable" : "missing";
+  const N = privacy ? privacy.mainText || privacy.text || "" : "";
   const siteHost = registrable(hostOf(home.url));
   const homeHtml = home.html || "";
   const homeText = home.text || stripTags(homeHtml);
@@ -211,35 +216,44 @@ export function runChecks(scan) {
     if (!tried.length) return [{ label: "Checked", value: "No candidate links, sitemap entries or common paths matched" }];
     return tried.slice(0, 10).map((t) => ({ label: `Checked (${t.source})`, value: `${t.url} → ${t.status} · ${t.result}` }));
   };
-  const noticeEvidence = privacy
+  const noticeEvidence = pages.privacy
     ? [{ label: "Notice URL", value: privacy.url }, { label: "Found via", value: privacy.foundVia }]
-    : unconfirmedNotice
-      ? [{ label: "Privacy link found", value: `${unconfirmedNotice.url} ("${unconfirmedNotice.linkText}") → ${unconfirmedNotice.status}` }, { label: "Readable words", value: String(unconfirmedNotice.words) }, ...triedFor("privacy")]
-      : [{ label: "Result", value: "No page confirmed as a privacy notice" }, ...triedFor("privacy")];
+    : unrecognisedNotice
+      ? [
+          { label: "Notice URL", value: unrecognisedNotice.url },
+          { label: "Found via", value: unrecognisedNotice.foundVia },
+          { label: "Page title", value: unrecognisedNotice.title || "(none)" },
+          { label: "Readable words", value: String(unrecognisedNotice.words) },
+          { label: "Opening text", value: `${N.slice(0, 220)}…` },
+        ]
+      : unreadableNotice
+        ? [{ label: "Privacy link found", value: `${unreadableNotice.url} ("${unreadableNotice.linkText}") → ${unreadableNotice.status}` }, { label: "Readable words", value: String(unreadableNotice.words) }, ...triedFor("privacy")]
+        : [{ label: "Result", value: "No page confirmed as a privacy notice" }, ...triedFor("privacy")];
   const inNotice = (label, pattern) =>
     privacy ? [...noticeEvidence.slice(0, 1), { label, value: snippet(N, pattern) || "No matching text in the notice" }] : noticeEvidence;
 
   // ================= Privacy notice =================
   add({
     category: "notice", id: "notice-found", title: "Privacy notice is published", severity: "critical", penalty: "other",
-    status: privacy ? "pass" : unconfirmedNotice ? "input" : "fail",
-    detail: privacy
-      ? "A privacy notice was found and confirmed by its content."
-      : unconfirmedNotice
-        ? `A "${unconfirmedNotice.linkText}" link was found, but the page's content could not be read or did not look like a privacy notice (it may be blocked to automated visitors, an image or PDF, or built in a way the scanner cannot read). Checks that depend on the notice are marked "Needs your input".`
-        : "No privacy notice was found in header or footer links, the sitemap or common paths.",
+    status: noticeState === "found" ? "pass" : noticeState === "unreadable" ? "input" : "fail",
+    detail: {
+      found: "A privacy notice was found and confirmed by its content.",
+      unrecognised: `A "${unrecognisedNotice?.linkText}" page was found (${unrecognisedNotice?.words} words), but its content is not recognised as a privacy notice: it does not describe what personal data is collected or why. Each notice requirement below has been checked against its actual text.`,
+      unreadable: `A "${unreadableNotice?.linkText}" link was found, but the page has too little readable text to analyse (it may be blocked to automated visitors, an image or PDF). Checks that depend on the notice are marked "Needs your input".`,
+      missing: "No privacy notice was found in header or footer links, the sitemap or common paths.",
+    }[noticeState],
     evidence: noticeEvidence, provision: "Section 5(1); Rule 3",
-    recommendation: privacy ? "" : "Publish a privacy notice and link it from every page and every point where personal data is collected.",
+    recommendation: noticeState === "found" ? "" : noticeState === "unrecognised" ? "Replace the content of this page with a real privacy notice that meets Section 5 and Rule 3." : "Publish a privacy notice and link it from every page and every point where personal data is collected.",
   });
-  add({
-    category: "notice", id: "notice-linked", title: "Notice is linked from the homepage", severity: "medium", penalty: "other",
-    status: privacy?.viaHomeLink ? "pass" : "fail",
-    detail: privacy?.viaHomeLink ? "The homepage links to the privacy notice." : privacy ? "The notice exists but was only found through the sitemap or a guessed path, not a homepage link." : "No homepage link to a privacy notice.",
-    evidence: privacy ? [{ label: "Found via", value: privacy.foundVia }, { label: "Homepage links scanned", value: String(crawl?.homeLinkCount ?? "n/a") }] : noticeEvidence,
-    provision: "Section 5(1); Rule 3", recommendation: privacy?.viaHomeLink ? "" : "Add a visible 'Privacy notice' link to the footer of every page.",
-  });
-  // Without a readable notice, every notice-based check would fail for the same reason.
-  // They are folded into the single "notice" finding (or marked for input if a link exists).
+  if (privacy) {
+    add({
+      category: "notice", id: "notice-linked", title: "Notice is linked from the homepage", severity: "medium", penalty: "other",
+      status: privacy.viaHomeLink ? "pass" : "fail",
+      detail: privacy.viaHomeLink ? "The homepage links to the privacy policy page." : "The notice was only found through the sitemap or a guessed path, not a homepage link.",
+      evidence: [{ label: "Found via", value: privacy.foundVia }, { label: "Homepage links scanned", value: String(crawl?.homeLinkCount ?? "n/a") }],
+      provision: "Section 5(1); Rule 3", recommendation: privacy.viaHomeLink ? "" : "Add a visible 'Privacy notice' link to the footer of every page.",
+    });
+  }
   add({
     category: "notice", id: "terms-found", title: "Terms of use are published", severity: "low", penalty: "other",
     status: pages.terms ? "pass" : "fail",
@@ -256,7 +270,7 @@ export function runChecks(scan) {
   }
   const noticeCheck = (f) => {
     if (privacy) return add(f);
-    if (unconfirmedNotice) return add({ ...f, status: "input", detail: `Could not be checked: the privacy notice at ${unconfirmedNotice.url} could not be read. Confirm manually: ${f.title.toLowerCase()}.`, evidence: [], recommendation: "" });
+    if (unreadableNotice) return add({ ...f, status: "input", detail: `Could not be checked: the privacy policy page at ${unreadableNotice.url} has too little readable text. Confirm manually: ${f.title.toLowerCase()}.`, evidence: [], recommendation: "" });
     blockedByNotice.push(f.title);
   };
 
@@ -269,6 +283,7 @@ export function runChecks(scan) {
       evidence: privacy ? [{ label: "Page title", value: privacy.title || "(none)" }, { label: "URL", value: privacy.url }] : [],
       provision: "Rule 3", recommendation: standalone ? "" : "Rule 3 requires a notice understandable independently of other information. Publish it as its own page.",
     });
+    const collectsLanguage = has(N, /\b(we|us)\b[^.]{0,40}\b(collect|obtain|gather|receive|process|record|store)\b|information (we|that we) (collect|obtain)|data (we|that we) (collect|process)|collection of (your )?(personal )?(data|information)/i);
     const dataTypes = found(N, [
       ["name", /\bname\b/i], ["email", /e-?mail/i], ["phone", /phone|mobile/i], ["address", /\baddress\b/i], ["location", /location|geolocation|gps/i],
       ["IP / device", /ip address|device (id|identifier|information)|browser type/i], ["payment", /payment|card (number|details)|bank account|upi/i],
@@ -277,8 +292,13 @@ export function runChecks(scan) {
     ]);
     noticeCheck({
       category: "notice", id: "itemised-data", title: "Lists the personal data collected", severity: "high", penalty: "other",
-      status: dataTypes.length >= 4 ? "pass" : "fail",
-      detail: dataTypes.length >= 4 ? `The notice lists ${dataTypes.length} categories of personal data.` : `Only ${dataTypes.length} data categories could be identified; Rule 3 needs an itemised list.`,
+      status: dataTypes.length >= 4 && collectsLanguage ? "pass" : "fail",
+      detail:
+        dataTypes.length >= 4 && collectsLanguage
+          ? `The notice lists ${dataTypes.length} categories of personal data.`
+          : !collectsLanguage
+            ? "The page does not describe what personal data is collected (no statement such as \"we collect…\" was found)."
+            : `Only ${dataTypes.length} data categories could be identified; Rule 3 needs an itemised list.`,
       evidence: [{ label: "Categories found", value: dataTypes.join(", ") || "none" }], provision: "Section 5(1)(i); Rule 3",
       recommendation: dataTypes.length >= 4 ? "" : "List each item of personal data you collect.",
     });
@@ -874,7 +894,9 @@ Policy: https://${siteHost}/security-policy`,
       provision: "Sections 5(1)(i), 11(1)(b)", recommendation: unnamed.length ? "List these vendors (or clear categories of them) and what they receive, in the notice or cookie policy." : "",
     });
   }
-  const sharingRe = /share[sd]? (your )?(personal )?(data|information) with|third[- ]part(y|ies)|service providers?|processors?|vendors?|partners/i;
+  // The site must be the one sharing ("we share…", "your data may be disclosed to…"),
+  // not a request for the reader to send information.
+  const sharingRe = /\b(we|us|our company)\b[^.]{0,30}\b(share|disclose|transfer|provide|sell|make available)s?\b[^.]{0,60}\b(data|information|details)\b|\b(your|personal)\b[^.]{0,30}\b(data|information|details)\b[^.]{0,40}\b(may be |is |are |will be )?(shared|disclosed|transferred|made available)\b|\b(service providers?|data processors?|sub-?processors?)\b[^.]{0,80}\b(data|information)\b/i;
   noticeCheck({
     category: "sharing", id: "sharing-disclosed", title: "Explains who data is shared with", severity: thirdPartyHosts.size ? "high" : "medium", penalty: "other",
     status: has(N, sharingRe) ? "pass" : "fail", detail: has(N, sharingRe) ? "Sharing with third parties or service providers is described." : "The notice does not say who personal data is shared with.",
@@ -934,7 +956,14 @@ Policy: https://${siteHost}/security-policy`,
     nf.recommendation = "Publish a privacy notice covering: itemised data and purposes, how to withdraw consent, how to complain to the Data Protection Board, rights (access, correction, erasure, nomination) and how to request them, retention, children's data, who data is shared with and where it is processed.";
   }
 
-  return summarise(findings, { scannedAt, trackers, cookies: classified, thirdPartyHosts: [...thirdPartyHosts], vendors });
+  return {
+    ...summarise(findings, { scannedAt, trackers, cookies: classified, thirdPartyHosts: [...thirdPartyHosts], vendors }),
+    privacyNotice: {
+      state: noticeState,
+      label: { found: "Found", unrecognised: "Found but content not recognised", unreadable: "Found but could not be read", missing: "Not found" }[noticeState],
+      url: (pages.privacy || unconfirmedNotice)?.url || null,
+    },
+  };
 }
 
 function summarise(findings, { scannedAt, trackers, cookies, thirdPartyHosts, vendors }) {
