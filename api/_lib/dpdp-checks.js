@@ -300,7 +300,7 @@ export function runChecks(scan) {
             ? "The page does not describe what personal data is collected (no statement such as \"we collect…\" was found)."
             : `Only ${dataTypes.length} data categories could be identified; Rule 3 needs an itemised list.`,
       evidence: [{ label: "Categories found", value: dataTypes.join(", ") || "none" }], provision: "Section 5(1)(i); Rule 3",
-      recommendation: dataTypes.length >= 4 ? "" : "List each item of personal data you collect.",
+      recommendation: dataTypes.length >= 4 && collectsLanguage ? "" : "List each item of personal data you collect, and say plainly that you collect it and why.",
     });
     const purposes = found(N, [
       ["providing the service", /to provide|deliver (the|our) (service|product)|fulfil(l)? (your )?order/i], ["account", /creat(e|ing) (and manag(e|ing) )?(your )?account|registration/i],
