@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { DOCUMENT_SCHEMAS, DOCUMENT_TYPES } from "./draft-schema.js";
 import { downloadDocx, openPrintView, hasFilingPackage } from "./draft-export.js";
 import { teamMembers } from "./Team.jsx";
@@ -90,7 +90,7 @@ function loadTurnstileScript() {
   document.head.appendChild(script);
 }
 
-function useDocumentMeta(title, description, path = "/") {
+export function useDocumentMeta(title, description, path = "/") {
   useEffect(() => {
     document.title = title;
     let meta = document.querySelector('meta[name="description"]');
@@ -314,10 +314,14 @@ function diversifyBySource(items) {
 
 export function Home() {
   useDocumentMeta(
-    "Pleadlaw | Legal resources and Startup Guide",
-    "Explore Indian legal news, curated law jobs, a practical Startup Guide, guided document drafting and consultation support.",
+    "Pleadlaw | DPDP Act compliance check for Indian websites",
+    "Check your website against the Digital Personal Data Protection Act, 2023 and DPDP Rules, 2025. Free scan, plain-language guide and compliance review.",
     "/"
   );
+  const navigate = useNavigate();
+  const [scanUrl, setScanUrl] = useState("");
+  const deadline = new Date("2027-05-13T00:00:00+05:30");
+  const daysLeft = Math.max(0, Math.ceil((deadline - Date.now()) / 86_400_000));
   const { data: news } = useJson("/news.json");
   const { data: jobs } = useJson("/jobs.json");
 
@@ -352,70 +356,108 @@ export function Home() {
           <div>
             <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.08] px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.18em] text-cyan-100">
               <span className="h-1.5 w-1.5 rounded-full bg-cyan-300 shadow-[0_0_12px_#67e8f9]" />
-              Next-generation legal services
+              DPDP Act, 2023 &middot; Rules, 2025
             </span>
             <h1 className="mt-6 max-w-2xl text-5xl font-extrabold leading-[1.05] tracking-tight md:text-7xl">
-              AI Drafting, Careers &amp;
+              Is your website
               <span className="block bg-gradient-to-r from-cyan-200 via-violet-200 to-white bg-clip-text text-transparent">
-                Startup Guidance Made Easier
+                DPDP-ready?
               </span>
             </h1>
             <p className="mt-6 max-w-xl text-lg leading-8 text-indigo-100/85">
-              Create a Preliminary Document Draft With Guided Questions, Explore Indian Legal News, Curated Legal Jobs or a Practical Startup Guide
+              Free scan of your privacy notice, consent banner, trackers and grievance contact against the
+              Digital Personal Data Protection Act and the 2025 Rules.
             </p>
-            <div className="mt-9 flex flex-wrap items-center gap-4">
-              <Link
-                to="/drafter"
+            <form
+              className="mt-9 flex w-full max-w-xl flex-col gap-3 sm:flex-row"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (scanUrl.trim()) navigate(`/dpdp-check?url=${encodeURIComponent(scanUrl.trim())}`);
+              }}
+            >
+              <label className="sr-only" htmlFor="home-dpdp-url">Website address</label>
+              <input
+                id="home-dpdp-url"
+                type="text"
+                inputMode="url"
+                autoComplete="url"
+                placeholder="yourcompany.in"
+                maxLength={2048}
+                value={scanUrl}
+                onChange={(e) => setScanUrl(e.target.value)}
+                className="flex-1 rounded-xl border border-white/20 bg-white/95 px-4 py-3.5 text-slate-900 outline-none focus:ring-4 focus:ring-cyan-200/40"
+              />
+              <button
+                type="submit"
                 className="rounded-xl bg-white px-6 py-3.5 font-semibold text-slate-900 shadow-lg shadow-black/15 transition hover:-translate-y-0.5 hover:bg-cyan-50"
               >
-                Start a guided draft
+                Check my website
+              </button>
+            </form>
+            <div className="mt-5 flex flex-wrap items-center gap-4">
+              <Link to="/dpdp-guide" className="text-sm font-semibold text-cyan-100 underline-offset-4 hover:underline">
+                Read the DPDP Guide →
               </Link>
-              <Link
-                to="/consultation"
-                className="text-sm font-semibold text-cyan-100 underline-offset-4 hover:underline"
-              >
-                Book a consultation →
+              <Link to="/consultation?service=dpdp" className="text-sm font-semibold text-cyan-100 underline-offset-4 hover:underline">
+                Book a compliance review →
               </Link>
             </div>
             <p className="mt-5 max-w-xl text-xs leading-relaxed text-indigo-100/70">
-              Drafts are preliminary and must be reviewed by a qualified advocate before use. This site
-              does not create an advocate-client relationship.
+              Results are indicators from a public-page scan, not legal conclusions. Have a qualified advocate
+              review your practices. This site does not create an advocate-client relationship.
             </p>
-            <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-sm text-indigo-100/70">
-              <span>AI-assisted drafting</span>
-              <span>·</span>
-              <span>Indian law news</span>
-              <span>·</span>
-              <span>Career resources</span>
+          </div>
+          <div className="mx-auto w-full max-w-md rounded-3xl border border-white/15 bg-white/[0.08] p-5 shadow-2xl shadow-black/25 backdrop-blur-xl">
+            <div className="rounded-2xl bg-gradient-to-br from-white to-indigo-50 p-6 text-slate-900">
+              <span className="rounded-full bg-violet-100 px-3 py-1 text-xs font-bold uppercase tracking-wider text-violet-800">
+                Core obligations commence
+              </span>
+              <p className="mt-6 text-6xl font-extrabold tracking-tight text-slate-900">{daysLeft}</p>
+              <p className="text-sm font-semibold text-slate-600">days to 13 May 2027</p>
+              <ul className="mt-6 space-y-2 text-sm text-slate-600">
+                <li>13 Nov 2025 &middot; Rules notified, Data Protection Board set up</li>
+                <li>13 Nov 2026 &middot; Consent Manager provisions</li>
+                <li>13 May 2027 &middot; Notice, consent, security, breach, rights</li>
+              </ul>
+              <p className="mt-5 rounded-xl border border-violet-100 bg-violet-50/80 p-3 text-xs leading-relaxed text-slate-600">
+                Penalties of up to ₹250 crore per instance under the Schedule to the Act.
+              </p>
             </div>
           </div>
-          <Link
-            to="/drafter"
-            className="group relative mx-auto block w-full max-w-md rounded-3xl border border-white/15 bg-white/[0.08] p-5 shadow-2xl shadow-black/25 backdrop-blur-xl transition hover:-translate-y-1"
-          >
-            <div className="rounded-2xl bg-gradient-to-br from-white to-indigo-50 p-6 text-slate-900">
-              <div className="flex items-center justify-between">
-                <span className="rounded-full bg-violet-100 px-3 py-1 text-xs font-bold uppercase tracking-wider text-violet-800">
-                  AI Draft Studio
-                </span>
-                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-lg text-white">✦</span>
-              </div>
-              <div className="mt-7 space-y-3">
-                <div className="h-2.5 w-3/4 rounded-full bg-slate-200" />
-                <div className="h-2 w-full rounded-full bg-slate-100" />
-                <div className="h-2 w-5/6 rounded-full bg-slate-100" />
-                <div className="mt-5 rounded-xl border border-violet-100 bg-violet-50/80 p-4">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-violet-700">Structured. Clear. Reviewed.</p>
-                  <p className="mt-2 text-sm leading-relaxed text-slate-600">
-                    Build a preliminary document draft with guided questions for your document type.
-                  </p>
-                </div>
-              </div>
+        </div>
+      </section>
+
+      <section className="mx-auto max-w-7xl px-4 py-14 md:px-6 md:py-16">
+        <p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-600">How it works</p>
+        <h2 className="mt-2 text-3xl font-bold tracking-tight text-slate-900">What the DPDP check looks at</h2>
+        <div className="mt-6 grid gap-5 md:grid-cols-3">
+          {[
+            ["1. Enter your website", "We load your public homepage and find your privacy notice."],
+            ["2. We check the indicators", "Notice contents, consent withdrawal, rights, grievance contact, children's data, trackers, consent banner and HTTPS."],
+            ["3. Get a report", "See each gap with the section or rule it relates to, then download it as Word or PDF."],
+          ].map(([title, body]) => (
+            <div key={title} className="surface-card rounded-2xl p-6">
+              <h3 className="font-bold text-slate-900">{title}</h3>
+              <p className="mt-2 text-sm leading-relaxed text-slate-600">{body}</p>
             </div>
-            <div className="flex items-center justify-between px-1 pt-4 text-sm text-white/85">
-              <span>Start a guided draft</span>
-              <span className="transition group-hover:translate-x-1">→</span>
-            </div>
+          ))}
+        </div>
+        <div className="mt-8 grid gap-5 md:grid-cols-2">
+          <Link to="/dpdp-guide" className="surface-card group rounded-2xl p-6">
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-600">Guide</p>
+            <h3 className="mt-2 text-xl font-bold text-slate-900">The DPDP Act in plain language</h3>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">
+              Who it applies to, consent, notice, security, breaches, children's data, rights, penalties and timelines.
+            </p>
+            <span className="mt-4 inline-block text-sm font-semibold text-brand-700">Read the guide →</span>
+          </Link>
+          <Link to="/consultation?service=dpdp" className="group rounded-2xl bg-slate-900 p-6 text-white">
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-cyan-200">Personal support</p>
+            <h3 className="mt-2 text-xl font-bold">DPDP compliance review</h3>
+            <p className="mt-2 text-sm leading-relaxed text-slate-300">
+              Ask for help with privacy notices, consent flows, processor contracts and a readiness plan.
+            </p>
+            <span className="mt-4 inline-block text-sm font-semibold text-cyan-200">Book a consultation →</span>
           </Link>
         </div>
       </section>
@@ -974,13 +1016,15 @@ export function KnowYourLawDetail() {
 /* ---------- CONSULTATION ---------- */
 
 export function Consultation() {
+  const [searchParams] = useSearchParams();
+  const initialService = searchParams.get("service") === "dpdp" ? "DPDP Compliance Review" : "Legal Consultation";
   const [agreed, setAgreed] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitStatus, setSubmitStatus] = useState("");
   const [submitError, setSubmitError] = useState("");
   useDocumentMeta(
     "Book a legal consultation | Pleadlaw",
-    "Request a consultation on career, CV, legal research or drafting. Submitting a form does not create an advocate-client relationship.",
+    "Request a consultation on DPDP compliance, career, CV, legal research or drafting. Submitting a form does not create an advocate-client relationship.",
     "/consultation"
   );
   useEffect(() => {
@@ -991,7 +1035,7 @@ export function Consultation() {
     region: "",
     mobile: "",
     email: "",
-    serviceType: "Legal Consultation",
+    serviceType: initialService,
     query: "",
     commPref: "Email",
     website: "",
@@ -1146,6 +1190,7 @@ export function Consultation() {
             <option>CV Building &amp; Review</option>
             <option>Legal Consultation</option>
             <option>Legal Research &amp; Drafting</option>
+            <option>DPDP Compliance Review</option>
           </select>
         </label>
         <label className="block text-sm font-medium">
