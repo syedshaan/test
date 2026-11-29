@@ -22,7 +22,8 @@ const TABS = [
   ["input", "Needs your input"],
   ["pass", "Passed"],
   ["note", "Notes"],
-  ["tracking", "Trackers & cookies"],
+  ["tracking", "Trackers, vendors & cookies"],
+  ["penalties", "Penalties"],
   ["method", "Method"],
 ];
 
@@ -94,6 +95,29 @@ function Evidence({ items }) {
   );
 }
 
+function FixBlock({ code }) {
+  const [copied, setCopied] = useState(false);
+  if (!code) return null;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // clipboard not available
+    }
+  };
+  return (
+    <div className="mt-3 overflow-hidden rounded-xl bg-slate-900">
+      <div className="flex items-center justify-between px-3 py-1.5 text-xs text-slate-300">
+        <span className="font-semibold">Exact fix</span>
+        <button type="button" onClick={copy} className="rounded px-2 py-0.5 font-semibold hover:bg-slate-700">{copied ? "Copied" : "Copy"}</button>
+      </div>
+      <pre className="overflow-x-auto px-3 pb-3 text-xs leading-relaxed text-emerald-200"><code>{code}</code></pre>
+    </div>
+  );
+}
+
 function FindingCard({ f, categoryLabel }) {
   const sev = SEVERITY[f.severity];
   const bar = f.status === "fail" ? sev.bar : f.status === "pass" ? "border-emerald-500" : f.status === "input" ? "border-violet-400" : "border-sky-400";
@@ -114,6 +138,7 @@ function FindingCard({ f, categoryLabel }) {
         </p>
       )}
       <p className="mt-2 text-xs text-slate-500">{f.provision}</p>
+      {f.status === "fail" && <FixBlock code={f.fix} />}
       <Evidence items={f.evidence} />
     </li>
   );
@@ -194,8 +219,9 @@ function Summary({ report, onShowFormula, showFormula }) {
           )}
           {report.penaltyExposure.highest && (
             <p className="mt-4 rounded-xl border border-rose-100 bg-rose-50 p-3 text-xs leading-relaxed text-rose-900">
-              <strong>Highest penalty category involved:</strong> {report.penaltyExposure.highest.label} ({report.penaltyExposure.highest.max}).{" "}
-              {report.penaltyExposure.note}
+              <strong>Penalty categories involved:</strong>{" "}
+              {report.penaltyExposure.table.filter((r) => r.gaps.length).map((r) => `${r.provision} (${r.max.toLowerCase()}, ${r.gaps.length} gap${r.gaps.length > 1 ? "s" : ""})`).join(" · ")}.{" "}
+              Amounts are maximums per type of breach and are not added together. See the Penalties tab.
             </p>
           )}
         </div>
@@ -218,11 +244,58 @@ function Summary({ report, onShowFormula, showFormula }) {
   );
 }
 
+export function PenaltyTable({ report }) {
+  const color = { "Gaps found": "text-rose-700", "Needs your input": "text-violet-700", "No gaps found": "text-emerald-700", "Not assessable from a website": "text-slate-500" };
+  return (
+    <div className="surface-card overflow-x-auto rounded-2xl">
+      <h3 className="px-4 pt-4 font-bold text-slate-900">Penalty exposure by Schedule item</h3>
+      <p className="px-4 pt-1 text-xs text-slate-500">{report.penaltyExposure.note}</p>
+      <table className="mt-2 w-full text-left text-sm">
+        <thead className="bg-slate-100 text-slate-700">
+          <tr><th className="p-3">#</th><th className="p-3">Type of breach</th><th className="p-3">Maximum</th><th className="p-3">This scan</th></tr>
+        </thead>
+        <tbody>
+          {report.penaltyExposure.table.map((row) => (
+            <tr key={row.key} className="border-t border-slate-100 align-top">
+              <td className="p-3 text-slate-500">{row.item}</td>
+              <td className="p-3 text-slate-700">{row.breach} <span className="text-xs text-slate-400">({row.provision})</span></td>
+              <td className="whitespace-nowrap p-3 font-semibold text-slate-900">{row.max}</td>
+              <td className="p-3 text-xs">
+                <strong className={color[row.status]}>{row.status}</strong>
+                {row.gaps.length > 0 && <ul className="mt-1 list-disc pl-4 text-slate-600">{row.gaps.map((g) => <li key={g}>{g}</li>)}</ul>}
+                {!row.gaps.length && row.inputs.length > 0 && <p className="mt-1 text-slate-500">{row.inputs.length} item(s) to confirm</p>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function TrackingTab({ report }) {
   const [showAll, setShowAll] = useState(false);
   const cookies = showAll ? report.cookies : report.cookies.filter((c) => c.tracking || c.party === "third");
   return (
     <div className="space-y-6">
+      <div className="surface-card overflow-x-auto rounded-2xl">
+        <h3 className="px-4 pt-4 font-bold text-slate-900">Vendors receiving data ({report.vendors.length})</h3>
+        <table className="mt-2 w-full text-left text-sm">
+          <thead className="bg-slate-100 text-slate-700">
+            <tr><th className="p-3">Company</th><th className="p-3">Type</th><th className="p-3">Named in notice</th><th className="p-3">Domains</th></tr>
+          </thead>
+          <tbody>
+            {report.vendors.map((v) => (
+              <tr key={v.name} className="border-t border-slate-100">
+                <td className="p-3 font-semibold text-slate-900">{v.name}</td>
+                <td className="p-3 text-slate-700">{v.groupLabel}</td>
+                <td className="p-3 text-xs">{v.namedInNotice === true ? "Yes" : v.namedInNotice === false ? <strong className="text-rose-700">No</strong> : report.privacyNoticeUrl ? "—" : "No notice"}</td>
+                <td className="break-all p-3 font-mono text-xs text-slate-600">{v.domains.join(", ")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <div className="surface-card overflow-x-auto rounded-2xl">
         <h3 className="px-4 pt-4 font-bold text-slate-900">Trackers detected on first load ({report.trackers.length})</h3>
         <table className="mt-2 w-full text-left text-sm">
@@ -251,7 +324,7 @@ function TrackingTab({ report }) {
         </div>
         <table className="mt-2 w-full text-left text-sm">
           <thead className="bg-slate-100 text-slate-700">
-            <tr><th className="p-3">Name</th><th className="p-3">Domain</th><th className="p-3">Party</th><th className="p-3">Tracking</th><th className="p-3">Expires</th><th className="p-3">Flags</th></tr>
+            <tr><th className="p-3">Name</th><th className="p-3">Domain</th><th className="p-3">Party</th><th className="p-3">Tracking</th><th className="p-3">Lifetime</th><th className="p-3">Flags</th></tr>
           </thead>
           <tbody>
             {cookies.map((c, i) => (
@@ -260,7 +333,9 @@ function TrackingTab({ report }) {
                 <td className="break-all p-3 text-xs text-slate-600">{c.domain}</td>
                 <td className="p-3 text-xs">{c.party}</td>
                 <td className="p-3 text-xs">{c.tracking ? <strong className="text-rose-700">Yes{c.owner ? ` (${c.owner})` : ""}</strong> : "No"}</td>
-                <td className="p-3 text-xs">{String(c.expires).slice(0, 10)}</td>
+                <td className="p-3 text-xs">
+                  {c.lifetimeDays == null ? "session" : <span className={c.lifetimeDays > 365 ? "font-bold text-rose-700" : ""}>{c.lifetimeDays} days</span>}
+                </td>
                 <td className="p-3 text-xs">{[c.secure && "Secure", c.httpOnly && "HttpOnly", c.sameSite && `SameSite=${c.sameSite}`].filter(Boolean).join(", ") || "none"}</td>
               </tr>
             ))}
@@ -382,7 +457,7 @@ export default function DpdpCheck() {
     const items = (report?.findings || []).filter((f) => f.status === status);
     return status === "fail" ? items.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]) : items;
   };
-  const tabCount = (id) => (id === "tracking" ? report?.trackers.length : id === "method" ? null : byStatus(id).length);
+  const tabCount = (id) => (id === "tracking" ? report?.vendors.length : id === "method" || id === "penalties" ? null : byStatus(id).length);
 
   return (
     <section className="mx-auto max-w-5xl px-4 py-12">
@@ -471,6 +546,7 @@ export default function DpdpCheck() {
           )}
           {tab === "tracking" && <TrackingTab report={report} />}
           {tab === "method" && <MethodTab report={report} />}
+          {tab === "penalties" && <PenaltyTable report={report} />}
         </div>
       )}
 
