@@ -323,29 +323,12 @@ export function Home() {
   const deadline = new Date("2027-05-13T00:00:00+05:30");
   const daysLeft = Math.max(0, Math.ceil((deadline - Date.now()) / 86_400_000));
   const { data: news } = useJson("/news.json");
-  const { data: jobs } = useJson("/jobs.json");
 
   const latestNews = diversifyBySource([...news]
     .filter((item) => item.image)
     .sort((a, b) => new Date(b.date) - new Date(a.date))
   ).slice(0, 3);
 
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const openJobs = deduplicateJobs(jobs
-    .filter(
-      (j) =>
-        isRecentJob(j.posted) &&
-        (!j.autoCollected || isRelevantJob(j)) &&
-        hasJobSource(j) &&
-        (j.sector || j.type) &&
-        (!Number.isInteger(j.vacancyCount) ||
-          (j.vacancyCount > 0 && j.vacancyCount <= MAX_JOB_VACANCIES)) &&
-        (!j.lastDate || new Date(j.lastDate) >= today)
-    )
-    .sort(compareJobsByVacancyCount),
-    { preferPreferred: false }
-  ).slice(0, 3);
 
   return (
     <>
@@ -478,32 +461,6 @@ export function Home() {
           <div className="grid gap-5 md:grid-cols-3">
             {latestNews.map((n) => (
               <NewsCard key={n.id} item={n} requireImage />
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className="mx-auto max-w-7xl px-4 pb-16 md:px-6">
-        <div className="mb-6 flex items-center justify-between">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-brand-600">Build your future</p>
-            <h2 className="mt-2 text-3xl font-bold tracking-tight text-slate-900">Latest law jobs</h2>
-          </div>
-          <Link to="/jobs" className="text-sm font-semibold text-brand-700 hover:text-brand-500">
-            View all →
-          </Link>
-        </div>
-        <p className="mb-4 text-sm text-slate-500">
-          Recent Indian legal job and internship listings posted within the last {JOB_MAX_AGE_DAYS} days.
-        </p>
-        {openJobs.length === 0 ? (
-          <p className="text-slate-500">
-            No recent announcements with a usable source link and identifiable sector yet.
-          </p>
-        ) : (
-          <div className="grid gap-4 md:grid-cols-3">
-            {openJobs.map((j) => (
-              <JobCard key={j.id} job={j} />
             ))}
           </div>
         )}
