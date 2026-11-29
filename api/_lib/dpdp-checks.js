@@ -34,6 +34,17 @@ export const PENALTY_BANDS = {
   other: { label: "Other provisions (residuary)", max: "up to ₹50 crore", crore: 50 },
 };
 
+// Every row of the Schedule, mapped to the findings that fall under it.
+export const PENALTY_TABLE = [
+  { key: "security", item: 1, breach: "Failure to take reasonable security safeguards to prevent a personal data breach", provision: "s. 8(5)", max: "Up to ₹250 crore", scannable: true },
+  { key: "breach", item: 2, breach: "Failure to notify the Board or affected Data Principals of a personal data breach", provision: "s. 8(6)", max: "Up to ₹200 crore", scannable: false },
+  { key: "children", item: 3, breach: "Breach of additional obligations relating to children", provision: "s. 9", max: "Up to ₹200 crore", scannable: true },
+  { key: "sdf", item: 4, breach: "Breach of additional obligations of a Significant Data Fiduciary", provision: "s. 10", max: "Up to ₹150 crore", scannable: false },
+  { key: "duties", item: 5, breach: "Breach of duties of a Data Principal (applies to individuals, not businesses)", provision: "s. 15", max: "Up to ₹10,000", scannable: false },
+  { key: "undertaking", item: 6, breach: "Breach of a voluntary undertaking accepted by the Board", provision: "s. 32", max: "Up to the penalty for the underlying breach", scannable: false },
+  { key: "other", item: 7, breach: "Breach of any other provision of the Act or Rules (notice, consent, rights, contact, retention and others)", provision: "Residuary", max: "Up to ₹50 crore", scannable: true },
+];
+
 export const DPDP_PENALTIES = [
   { breach: "Failure to take reasonable security safeguards to prevent a personal data breach (s. 8(5))", max: "Up to ₹250 crore" },
   { breach: "Failure to give the Board or affected Data Principals intimation of a personal data breach (s. 8(6))", max: "Up to ₹200 crore" },
@@ -99,8 +110,13 @@ const hostOf = (u) => {
 };
 const registrable = (h) => h.replace(/^www\./, "");
 
-function matchTracker(host, db) {
+function matchTracker(host, db, path = "") {
   if (!host || !db) return null;
+  for (const rule of db.pathRules || []) {
+    if ((host === rule.domain || host.endsWith(`.${rule.domain}`)) && new RegExp(rule.pattern, "i").test(path)) {
+      return { domain: rule.domain, owner: rule.owner, group: rule.group, cloaked: false };
+    }
+  }
   const cname = db.cnames?.[host];
   const target = cname || host;
   const parts = target.split(".");
@@ -111,10 +127,66 @@ function matchTracker(host, db) {
   return null;
 }
 
+// Builds a starting CSP from the sources the page actually loaded.
+function buildCsp(siteUrl, requests, html) {
+  const own = new URL(siteUrl).origin;
+  const buckets = { script: new Set(), style: new Set(), img: new Set(), font: new Set(), connect: new Set(), frame: new Set() };
+  const typeMap = { script: "script", stylesheet: "style", image: "img", font: "font", xhr: "connect", fetch: "connect", websocket: "connect", eventsource: "connect", document: "frame", media: "img" };
+  for (const r of requests || []) {
+    let origin;
+    try {
+      origin = new URL(r.url).origin;
+    } catch {
+      continue;
+    }
+    if (!/^https?:/.test(origin) || origin === own) continue;
+    const bucket = typeMap[r.type];
+    if (bucket) buckets[bucket].add(origin);
+  }
+  if (!requests?.length) {
+    for (const m of (html || "").matchAll(/<script[^>]+src=["'](https?:\/\/[^"'/]+)/gi)) buckets.script.add(m[1]);
+  }
+  const list = (set, max = 25) => [...set].slice(0, max).join(" ");
+  const parts = [
+    "default-src 'self'",
+    `script-src 'self' ${list(buckets.script)}`.trim(),
+    `style-src 'self' 'unsafe-inline' ${list(buckets.style)}`.trim(),
+    `img-src 'self' data: ${list(buckets.img, 30)}`.trim(),
+    `font-src 'self' data: ${list(buckets.font)}`.trim(),
+    `connect-src 'self' ${list(buckets.connect, 30)}`.trim(),
+    `frame-src 'self' ${list(buckets.frame)}`.trim(),
+    "frame-ancestors 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "upgrade-insecure-requests",
+  ];
+  return parts.join("; ");
+}
+
+// Groups products under their parent company for the vendor list.
+function companyOf(owner) {
+  const rules = [
+    [/^(google|youtube|doubleclick)/i, "Google"],
+    [/^(meta|facebook|instagram|whatsapp)/i, "Meta (Facebook)"],
+    [/^linkedin/i, "LinkedIn (Microsoft)"],
+    [/^microsoft clarity/i, "Microsoft Clarity"],
+    [/^(microsoft|bing|xandr)/i, "Microsoft"],
+    [/^(amazon|aws)/i, "Amazon"],
+    [/^(adobe)/i, "Adobe"],
+    [/^(oracle)/i, "Oracle"],
+    [/^(x |twitter)/i, "X (Twitter)"],
+  ];
+  for (const [re, company] of rules) if (re.test(owner)) return company;
+  return owner;
+}
+
 const daysBetween = (from, to) => Math.max(0, Math.ceil((new Date(`${to}T00:00:00+05:30`) - from) / 86_400_000));
 
 export function runChecks(scan) {
   const { home, browser, pages, crawl, httpRedirect, securityTxt, trackerDb, mode } = scan;
+  const unconfirmedNotice = crawl?.unconfirmed?.privacy || null;
+  const blockedByNotice = [];
   const scannedAt = scan.scannedAt ? new Date(scan.scannedAt) : new Date();
   const findings = [];
   const add = (f) => findings.push({ evidence: [], recommendation: "", ...f });
@@ -141,15 +213,21 @@ export function runChecks(scan) {
   };
   const noticeEvidence = privacy
     ? [{ label: "Notice URL", value: privacy.url }, { label: "Found via", value: privacy.foundVia }]
-    : [{ label: "Result", value: "No page confirmed as a privacy notice" }, ...triedFor("privacy")];
+    : unconfirmedNotice
+      ? [{ label: "Privacy link found", value: `${unconfirmedNotice.url} ("${unconfirmedNotice.linkText}") → ${unconfirmedNotice.status}` }, { label: "Readable words", value: String(unconfirmedNotice.words) }, ...triedFor("privacy")]
+      : [{ label: "Result", value: "No page confirmed as a privacy notice" }, ...triedFor("privacy")];
   const inNotice = (label, pattern) =>
     privacy ? [...noticeEvidence.slice(0, 1), { label, value: snippet(N, pattern) || "No matching text in the notice" }] : noticeEvidence;
 
   // ================= Privacy notice =================
   add({
     category: "notice", id: "notice-found", title: "Privacy notice is published", severity: "critical", penalty: "other",
-    status: privacy ? "pass" : "fail",
-    detail: privacy ? "A privacy notice was found and confirmed by its content." : "No privacy notice was found in header or footer links, the sitemap or common paths.",
+    status: privacy ? "pass" : unconfirmedNotice ? "input" : "fail",
+    detail: privacy
+      ? "A privacy notice was found and confirmed by its content."
+      : unconfirmedNotice
+        ? `A "${unconfirmedNotice.linkText}" link was found, but the page's content could not be read or did not look like a privacy notice (it may be blocked to automated visitors, an image or PDF, or built in a way the scanner cannot read). Checks that depend on the notice are marked "Needs your input".`
+        : "No privacy notice was found in header or footer links, the sitemap or common paths.",
     evidence: noticeEvidence, provision: "Section 5(1); Rule 3",
     recommendation: privacy ? "" : "Publish a privacy notice and link it from every page and every point where personal data is collected.",
   });
@@ -160,7 +238,27 @@ export function runChecks(scan) {
     evidence: privacy ? [{ label: "Found via", value: privacy.foundVia }, { label: "Homepage links scanned", value: String(crawl?.homeLinkCount ?? "n/a") }] : noticeEvidence,
     provision: "Section 5(1); Rule 3", recommendation: privacy?.viaHomeLink ? "" : "Add a visible 'Privacy notice' link to the footer of every page.",
   });
-  const noticeCheck = (f) => add(privacy ? f : { ...f, status: "fail", detail: "Cannot be met: no privacy notice was found.", evidence: noticeEvidence });
+  // Without a readable notice, every notice-based check would fail for the same reason.
+  // They are folded into the single "notice" finding (or marked for input if a link exists).
+  add({
+    category: "notice", id: "terms-found", title: "Terms of use are published", severity: "low", penalty: "other",
+    status: pages.terms ? "pass" : "fail",
+    detail: pages.terms ? "A terms of use page was found." : "No terms of use page was found.",
+    evidence: pages.terms ? [{ label: "Terms URL", value: pages.terms.url }, { label: "Found via", value: pages.terms.foundVia }] : triedFor("terms"),
+    provision: "Good practice; IT (Intermediary) Rules, 2021, Rule 3(1)(a) for intermediaries",
+    recommendation: pages.terms ? "" : "Publish terms of use and link them in the footer.",
+  });
+  if (pages.cookie) {
+    add({ category: "tracking", id: "cookie-page-found", title: "Cookie policy page is published", severity: "low", penalty: "other", status: "pass", detail: "A separate cookie policy page was found.", evidence: [{ label: "Cookie policy URL", value: pages.cookie.url }, { label: "Found via", value: pages.cookie.foundVia }], provision: "Section 5(1)(i)" });
+  }
+  if (pages.grievance) {
+    add({ category: "contact", id: "contact-page-found", title: "Contact / grievance page is published", severity: "low", penalty: "other", status: "pass", detail: "A contact or grievance page was found.", evidence: [{ label: "Page URL", value: pages.grievance.url }, { label: "Found via", value: pages.grievance.foundVia }], provision: "Sections 8(10), 13" });
+  }
+  const noticeCheck = (f) => {
+    if (privacy) return add(f);
+    if (unconfirmedNotice) return add({ ...f, status: "input", detail: `Could not be checked: the privacy notice at ${unconfirmedNotice.url} could not be read. Confirm manually: ${f.title.toLowerCase()}.`, evidence: [], recommendation: "" });
+    blockedByNotice.push(f.title);
+  };
 
   {
     const standalone = privacy && !privacy.combined && !/terms|conditions|tos\b|polic(ies|y and)|disclaimer/i.test(`${privacy.title} ${new URL(privacy.url).pathname}`);
@@ -313,79 +411,112 @@ export function runChecks(scan) {
     }
   }).filter(Boolean);
   const observed = browser ? requests.map((r) => r.url) : scriptSrcs;
+  const passOf = new Map(requests.map((r) => [r.url, r.pass || 1]));
   const thirdPartyHosts = new Set(observed.map(hostOf).filter((h) => h && !registrable(h).endsWith(siteHost)));
   const trackerHits = new Map();
   for (const url of observed) {
     const host = hostOf(url);
-    if (!host || registrable(host).endsWith(siteHost) && !trackerDb?.cnames?.[host]) continue;
-    const t = matchTracker(host, trackerDb);
+    if (!host || (registrable(host).endsWith(siteHost) && !trackerDb?.cnames?.[host])) continue;
+    let path = "";
+    try {
+      path = new URL(url).pathname;
+    } catch {
+      // keep empty path
+    }
+    const t = matchTracker(host, trackerDb, path);
     if (!t) continue;
     const key = `${t.owner}|${t.group}`;
-    if (!trackerHits.has(key)) trackerHits.set(key, { owner: t.owner, group: t.group, groupLabel: GROUP_LABEL[t.group], domains: new Set(), requests: 0, example: url, cloaked: t.cloaked });
+    if (!trackerHits.has(key)) trackerHits.set(key, { owner: t.owner, group: t.group, groupLabel: GROUP_LABEL[t.group], domains: new Set(), requests: 0, example: url, cloaked: t.cloaked, passes: new Set() });
     const hit = trackerHits.get(key);
     hit.domains.add(host);
     hit.requests += 1;
+    hit.passes.add(passOf.get(url) || 1);
   }
-  const trackers = [...trackerHits.values()].map((t) => ({ ...t, domains: [...t.domains] })).sort((a, b) => b.requests - a.requests);
+  const trackers = [...trackerHits.values()].map((t) => ({ ...t, domains: [...t.domains], passes: [...t.passes].sort() })).sort((a, b) => b.requests - a.requests);
   const nonEssential = trackers.filter((t) => NON_ESSENTIAL.has(t.group));
   const banner = browser?.banner || { found: CONSENT_TOOLS.test(homeHtml) };
-  const trackingCookiesEarly = (browser?.cookies || []).some((c) => TRACKING_COOKIE.test(c.name)) || (home.setCookies || []).some((c) => TRACKING_COOKIE.test(c.split("=")[0].trim()));
   const cmpScript = CONSENT_TOOLS.test(homeHtml) || observed.some((u) => CONSENT_TOOLS.test(u));
 
-  add({
-    category: "tracking", id: "trackers-before-consent", title: "No non-essential tracking before consent",
-    severity: nonEssential.some((t) => t.group === "advertising" || t.group === "session_replay") ? "critical" : "high", penalty: "other",
-    status: nonEssential.length ? "fail" : "pass",
-    detail: nonEssential.length
-      ? `${nonEssential.length} non-essential tracker(s) ${browser ? "sent data on first page load, before any click" : "are embedded in the page source"}: ${nonEssential.map((t) => `${t.owner} (${t.groupLabel})`).join(", ")}.`
-      : browser ? "No advertising, analytics, marketing or session-recording requests were made on first load." : "No non-essential tracker scripts were found in the page source.",
-    evidence: nonEssential.slice(0, 10).map((t) => ({ label: `${t.owner} · ${t.groupLabel}`, value: `${t.requests} request(s) to ${t.domains.join(", ")}${t.cloaked ? " (CNAME-cloaked first-party subdomain)" : ""}` })),
-    provision: "Section 6(1)", recommendation: nonEssential.length ? "Block analytics, advertising, marketing and session-recording tools until the user opts in, using a consent tool that holds them by default." : "",
-  });
-  add({
-    category: "tracking", id: "consent-banner", title: "Consent banner offers a real choice", severity: "high", penalty: "other",
-    status: !nonEssential.length && !trackingCookiesEarly ? "note" : banner.found && banner.reject ? "pass" : "fail",
-    detail: !nonEssential.length && !trackingCookiesEarly
-      ? `No non-essential tracking was detected, so a consent banner is not needed for tracking.${banner.found ? " A banner is shown anyway." : ""}`
-      : !banner.found
-      ? "Non-essential tracking is present but no consent banner was shown on first load."
-      : banner.reject ? "A banner is shown with an option to refuse." : "A banner is shown, but it has no 'Reject' or 'Necessary only' option on its first layer.",
-    evidence: browser
-      ? [{ label: "Banner visible", value: banner.found ? "yes" : "no" }, ...(banner.found ? [{ label: "Buttons", value: banner.buttons.join(" | ") || "(none)" }, { label: "Banner text", value: banner.text }] : [])]
-      : [{ label: "Consent tool in source", value: cmpScript ? "yes" : "no" }, { label: "Mode", value: "HTML only (banner not rendered)" }],
-    provision: "Sections 6(1), 6(4)", recommendation: banner.found && banner.reject ? "" : "Show a banner with 'Accept', 'Reject' and 'Settings' given equal prominence.",
-  });
   const cookies = browser?.cookies || (home.setCookies || []).map((c) => {
     const [pair, ...attrs] = c.split(";");
     const a = attrs.join(";");
-    return { name: pair.split("=")[0].trim(), domain: hostOf(home.url), expires: (a.match(/expires=([^;]+)/i) || [])[1] || "session", secure: /;\s*secure/i.test(`;${a}`), httpOnly: /httponly/i.test(a), sameSite: (a.match(/samesite=(\w+)/i) || [])[1] || "" };
+    const maxAge = Number((a.match(/max-age=(\d+)/i) || [])[1] || 0);
+    const expires = maxAge ? new Date(scannedAt.getTime() + maxAge * 1000).toISOString() : (a.match(/expires=([^;]+)/i) || [])[1] || "session";
+    return { name: pair.split("=")[0].trim(), domain: hostOf(home.url), expires, secure: /;\s*secure/i.test(`;${a}`), httpOnly: /httponly/i.test(a), sameSite: (a.match(/samesite=(\w+)/i) || [])[1] || "" };
   });
   const classified = cookies.map((c) => {
     const host = c.domain.replace(/^\./, "");
     const party = registrable(host).endsWith(siteHost) ? "first" : "third";
     const t = matchTracker(host, trackerDb);
-    const tracking = TRACKING_COOKIE.test(c.name) || (t && NON_ESSENTIAL.has(t.group));
-    return { ...c, party, tracking: Boolean(tracking), owner: t?.owner || "" };
+    const tracking = TRACKING_COOKIE.test(c.name) || Boolean(t && NON_ESSENTIAL.has(t.group));
+    const expiryDate = c.expires === "session" ? null : new Date(c.expires);
+    const lifetimeDays = expiryDate && !Number.isNaN(expiryDate.getTime()) ? Math.round((expiryDate - scannedAt) / 86_400_000) : null;
+    return { ...c, party, tracking, owner: t?.owner || "", lifetimeDays };
   });
   const trackingCookies = classified.filter((c) => c.tracking);
+  const storageKeys = browser ? [...browser.storage.localStorage, ...browser.storage.sessionStorage].map((x) => x.key) : [];
+  const trackingKeys = storageKeys.filter((k) => /^(_ga|amplitude|mp_|_hj|ajs_|ph_|_fbp|clevertap|WZRK|moe|_uet|_cl|__hs|_tt|_pin|_lotame|lotame|_cc_|eyeota)/i.test(k));
+
+  // One finding for "tracking starts before consent": trackers, cookies and storage are the
+  // same problem with one fix, so they are reported together.
+  const trackingBeforeConsent = nonEssential.length || trackingCookies.length || trackingKeys.length;
   add({
-    category: "tracking", id: "cookies-before-consent", title: "No tracking cookies before consent", severity: "high", penalty: "other",
-    status: trackingCookies.length ? "fail" : "pass",
-    detail: trackingCookies.length
-      ? `${trackingCookies.length} tracking cookie(s) were set before any choice (${classified.filter((c) => c.party === "third").length} third-party cookies in total).`
-      : `${classified.length} cookie(s) set on first load; none identified as tracking.`,
-    evidence: trackingCookies.slice(0, 12).map((c) => ({ label: c.name, value: `${c.party}-party · ${c.domain} · expires ${String(c.expires).slice(0, 10)}${c.owner ? ` · ${c.owner}` : ""}` })),
-    provision: "Section 6(1)", recommendation: trackingCookies.length ? "Do not set analytics or advertising cookies until the user opts in." : "",
+    category: "tracking", id: "tracking-before-consent", title: "No tracking before consent",
+    severity: nonEssential.some((t) => t.group === "advertising" || t.group === "session_replay") || trackingCookies.some((c) => c.party === "third") ? "critical" : "high",
+    penalty: "other",
+    status: trackingBeforeConsent ? "fail" : "pass",
+    detail: trackingBeforeConsent
+      ? `Before any click, ${[
+          nonEssential.length && `${nonEssential.length} tracking compan${nonEssential.length === 1 ? "y" : "ies"} received data (${nonEssential.map((t) => t.owner).join(", ")})`,
+          trackingCookies.length && `${trackingCookies.length} tracking cookie(s) were set`,
+          trackingKeys.length && `${trackingKeys.length} tracking identifier(s) were written to browser storage`,
+        ].filter(Boolean).join("; ")}.${browser && browser.passes > 1 ? ` Combined from ${browser.passes} separate visits.` : ""}`
+      : browser ? `No advertising, analytics, marketing or session-recording activity was seen on first load across ${browser.passes || 1} visit(s).` : "No non-essential tracker scripts were found in the page source.",
+    evidence: [
+      ...nonEssential.slice(0, 15).map((t) => ({ label: `${t.owner} · ${t.groupLabel}`, value: `${t.requests} request(s) to ${t.domains.join(", ")}${t.cloaked ? " (CNAME-cloaked)" : ""}${browser?.passes > 1 ? ` · seen in visit ${t.passes.join(" & ")}` : ""}` })),
+      ...(trackingCookies.length ? [{ label: "Tracking cookies", value: trackingCookies.slice(0, 25).map((c) => `${c.name} (${c.domain})`).join(", ") }] : []),
+      ...(trackingKeys.length ? [{ label: "Storage keys", value: trackingKeys.slice(0, 15).join(", ") }] : []),
+    ],
+    provision: "Section 6(1)",
+    recommendation: trackingBeforeConsent ? "Hold every analytics, advertising, marketing and session-recording tool (scripts, cookies and storage) until the visitor opts in, using a consent tool that blocks them by default." : "",
+    fix: trackingBeforeConsent
+      ? `<!-- Load trackers only after consent. Example with Google Consent Mode v2 defaults: -->
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('consent', 'default', {
+    ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied',
+    analytics_storage: 'denied', wait_for_update: 500
   });
-  if (browser) {
-    const storageKeys = [...browser.storage.localStorage, ...browser.storage.sessionStorage].map((s) => s.key);
-    const trackingKeys = storageKeys.filter((k) => /^(_ga|amplitude|mp_|_hj|ajs_|ph_|_fbp|clevertap|WZRK|moe|_uet|_cl|__hs|_tt|_pin)/i.test(k));
+</script>
+<!-- Mark other tags as blocked until consent (pattern used by most consent tools): -->
+<script type="text/plain" data-category="marketing" src="https://example-tracker.js"></script>`
+      : "",
+  });
+  add({
+    category: "tracking", id: "consent-banner", title: "Consent banner offers a real choice", severity: "high", penalty: "other",
+    status: !trackingBeforeConsent ? "note" : banner.found && banner.reject ? "pass" : "fail",
+    detail: !trackingBeforeConsent
+      ? `No non-essential tracking was detected, so a consent banner is not needed for tracking.${banner.found ? " A banner is shown anyway." : ""}`
+      : !banner.found
+        ? "Tracking is present but no consent banner was shown on first load."
+        : banner.reject ? "A banner is shown with an option to refuse." : "A banner is shown, but it has no 'Reject' or 'Necessary only' option on its first layer.",
+    evidence: browser
+      ? [{ label: "Banner visible", value: banner.found ? "yes" : "no" }, ...(banner.found ? [{ label: "Buttons", value: banner.buttons.join(" | ") || "(none)" }, { label: "Banner text", value: banner.text }] : [])]
+      : [{ label: "Consent tool in source", value: cmpScript ? "yes" : "no" }, { label: "Mode", value: "HTML only (banner not rendered)" }],
+    provision: "Sections 6(1), 6(4)", recommendation: banner.found && banner.reject ? "" : "Show a banner with 'Accept all', 'Reject all' and 'Settings' with equal prominence, before any tracking.",
+  });
+  const longLived = classified.filter((c) => c.lifetimeDays !== null && c.lifetimeDays > 365).sort((a, b) => b.lifetimeDays - a.lifetimeDays);
+  if (classified.length) {
     add({
-      category: "tracking", id: "storage", title: "No tracking identifiers in browser storage before consent", severity: "medium", penalty: "other",
-      status: trackingKeys.length ? "fail" : "pass",
-      detail: trackingKeys.length ? `${trackingKeys.length} tracking key(s) written to localStorage/sessionStorage on first load.` : `${storageKeys.length} storage key(s) written; none identified as tracking.`,
-      evidence: trackingKeys.slice(0, 10).map((k) => ({ label: "Key", value: k })), provision: "Section 6(1)",
-      recommendation: trackingKeys.length ? "Hold tracking SDKs until consent; they also write to browser storage." : "",
+      category: "tracking", id: "cookie-lifetime", title: "No cookies kept for more than a year", severity: longLived.some((c) => c.tracking) ? "medium" : "low", penalty: "other",
+      status: longLived.length ? "fail" : "pass",
+      detail: longLived.length
+        ? `${longLived.length} cookie(s) are set to last more than a year (longest ${Math.round(longLived[0].lifetimeDays / 365 * 10) / 10} years)${longLived.some((c) => c.tracking) ? ", including tracking cookies" : ""}. Data should be kept only as long as the purpose needs.`
+        : `All ${classified.length} cookie(s) expire within a year.`,
+      evidence: longLived.slice(0, 20).map((c) => ({ label: c.name, value: `${c.domain} · ${c.lifetimeDays} days (until ${String(c.expires).slice(0, 10)})${c.tracking ? " · tracking" : ""}${c.owner ? ` · ${c.owner}` : ""}` })),
+      provision: "Sections 6(1), 8(7)", recommendation: longLived.length ? "Shorten cookie lifetimes to what each purpose needs (13 months or less is common for analytics) and disclose durations in the cookie policy." : "",
+      fix: longLived.length ? "Set-Cookie: <name>=<value>; Max-Age=31536000; Path=/; Secure; HttpOnly; SameSite=Lax\n// Google Analytics: gtag('config', 'G-XXXX', { cookie_expires: 33696000 }); // 13 months" : "",
     });
   }
   const replay = trackers.filter((t) => t.group === "session_replay");
@@ -513,33 +644,84 @@ export function runChecks(scan) {
       status: httpRedirect.redirects ? "pass" : "fail", detail: httpRedirect.redirects ? "Plain HTTP requests are redirected to HTTPS." : "The plain HTTP address does not redirect to HTTPS.",
       evidence: [{ label: "Request", value: httpRedirect.url }, { label: "Response", value: `${httpRedirect.status || "error"} ${httpRedirect.location || ""}`.trim() }],
       provision: "Best practice; supports Rule 6", recommendation: httpRedirect.redirects ? "" : "Redirect all HTTP traffic to HTTPS.",
+      fix: httpRedirect.redirects ? "" : "# nginx\nserver { listen 80; server_name _; return 301 https://$host$request_uri; }\n\n# Apache\nRewriteEngine On\nRewriteCond %{HTTPS} off\nRewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]",
     });
   }
+  // All response headers are one finding with one exact fix line per missing or weak header.
   const hstsValue = headers["strict-transport-security"] || "";
   const hstsAge = Number((hstsValue.match(/max-age=(\d+)/i) || [])[1] || 0);
-  add({
-    category: "hardening", id: "hsts", title: "HSTS (Strict-Transport-Security)", severity: "medium",
-    status: hstsAge >= 15_552_000 ? "pass" : "fail",
-    detail: !hstsValue ? "The HSTS header is missing, so browsers may still connect over HTTP first." : hstsAge < 15_552_000 ? `HSTS is set but max-age (${hstsAge}s) is under 180 days.` : "HSTS is set with a max-age of at least 180 days.",
-    evidence: headerEvidence("Strict-Transport-Security"), provision: "Best practice; supports Rule 6", recommendation: hstsAge >= 15_552_000 ? "" : "Set Strict-Transport-Security: max-age=31536000; includeSubDomains.",
-  });
   const cspValue = headers["content-security-policy"] || "";
+  const cspReportOnly = headers["content-security-policy-report-only"] || "";
+  const cspWeak = cspValue && (/script-src[^;]*'unsafe-inline'/i.test(cspValue) && !/'nonce-|'strict-dynamic'/i.test(cspValue) || !/(default-src|script-src)/i.test(cspValue));
+  const headerChecks = [
+    {
+      name: "Strict-Transport-Security",
+      ok: hstsAge >= 15_552_000,
+      problem: !hstsValue ? "missing" : `max-age ${hstsAge}s is under 180 days`,
+      fix: "Strict-Transport-Security: max-age=31536000; includeSubDomains",
+      why: "Forces browsers to use HTTPS on every visit.",
+    },
+    {
+      name: "Content-Security-Policy",
+      ok: Boolean(cspValue) && !cspWeak,
+      problem: !cspValue ? (cspReportOnly ? "only a Report-Only policy is set" : "missing") : "allows inline scripts without nonces or has no script/default source list",
+      fix: `Content-Security-Policy: ${buildCsp(home.url, requests, homeHtml)}`,
+      why: "Limits which scripts can run, reducing the risk of injected code stealing personal data. Test first as Content-Security-Policy-Report-Only.",
+    },
+    {
+      name: "X-Content-Type-Options",
+      ok: /nosniff/i.test(headers["x-content-type-options"] || ""),
+      problem: "missing",
+      fix: "X-Content-Type-Options: nosniff",
+      why: "Stops browsers guessing file types.",
+    },
+    {
+      name: "X-Frame-Options",
+      ok: Boolean(headers["x-frame-options"]) || /frame-ancestors/i.test(cspValue),
+      problem: "missing (and no CSP frame-ancestors)",
+      fix: "X-Frame-Options: SAMEORIGIN",
+      why: "Prevents clickjacking by stopping other sites from framing yours.",
+    },
+    {
+      name: "Referrer-Policy",
+      ok: Boolean(headers["referrer-policy"]),
+      problem: "missing",
+      fix: "Referrer-Policy: strict-origin-when-cross-origin",
+      why: "Stops full page URLs (which can contain personal data) leaking to other sites.",
+    },
+    {
+      name: "Permissions-Policy",
+      ok: Boolean(headers["permissions-policy"]),
+      problem: "missing",
+      fix: "Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(self)",
+      why: "Turns off device features (camera, microphone, location) the site does not use.",
+    },
+  ];
+  const badHeaders = headerChecks.filter((h) => !h.ok);
+  const headerLines = badHeaders.map((h) => h.fix);
   add({
-    category: "hardening", id: "csp", title: "Content-Security-Policy", severity: "medium",
-    status: cspValue ? "pass" : "fail", detail: cspValue ? "A Content-Security-Policy is set." : "No Content-Security-Policy, so injected scripts are not restricted.",
-    evidence: headerEvidence("Content-Security-Policy"), provision: "Best practice; supports Rule 6", recommendation: cspValue ? "" : "Add a Content-Security-Policy that limits script sources.",
+    category: "hardening", id: "security-headers", title: "Security headers are set", severity: badHeaders.some((h) => h.name === "Strict-Transport-Security" || h.name === "Content-Security-Policy") ? "medium" : "low",
+    status: badHeaders.length ? "fail" : "pass",
+    detail: badHeaders.length
+      ? `${badHeaders.length} of ${headerChecks.length} recommended headers are missing or weak: ${badHeaders.map((h) => `${h.name} (${h.problem})`).join("; ")}.`
+      : "All recommended security headers are set.",
+    evidence: [{ label: "Checked on", value: home.url }, ...headerChecks.map((h) => ({ label: h.name, value: `${headers[h.name.toLowerCase()] || "absent"}${h.ok ? " ✓" : " ✗"}` }))],
+    provision: "Best practice; supports Rule 6",
+    recommendation: badHeaders.length ? badHeaders.map((h) => `${h.name}: ${h.why}`).join(" ") : "",
+    fix: badHeaders.length
+      ? `# Add these response headers:
+${headerLines.join("\n")}
+
+# nginx (inside server {}):
+${badHeaders.map((h) => `add_header ${h.fix.split(": ")[0]} "${h.fix.split(": ").slice(1).join(": ")}" always;`).join("\n")}
+
+# Apache (.htaccess or vhost, needs mod_headers):
+${badHeaders.map((h) => `Header always set ${h.fix.split(": ")[0]} "${h.fix.split(": ").slice(1).join(": ")}"`).join("\n")}
+
+# Vercel (vercel.json → "headers": [{ "source": "/(.*)", "headers": [...] }]):
+${badHeaders.map((h) => `{ "key": "${h.fix.split(": ")[0]}", "value": "${h.fix.split(": ").slice(1).join(": ").replace(/"/g, '\\"')}" }`).join(",\n")}`
+      : "",
   });
-  for (const [id, name, ok, title] of [
-    ["xcto", "X-Content-Type-Options", /nosniff/i.test(headers["x-content-type-options"] || ""), "X-Content-Type-Options: nosniff"],
-    ["clickjacking", "X-Frame-Options", Boolean(headers["x-frame-options"]) || /frame-ancestors/i.test(cspValue), "Clickjacking protection"],
-    ["referrer", "Referrer-Policy", Boolean(headers["referrer-policy"]), "Referrer-Policy"],
-  ]) {
-    add({
-      category: "hardening", id, title, severity: "low", status: ok ? "pass" : "fail",
-      detail: ok ? `${name} is set.` : `${name} is missing.`, evidence: headerEvidence(name), provision: "Best practice; supports Rule 6",
-      recommendation: ok ? "" : `Add the ${name} header.`,
-    });
-  }
   if (isHttps) {
     const mixed = browser
       ? requests.filter((r) => r.url.startsWith("http://")).map((r) => r.url)
@@ -549,6 +731,7 @@ export function runChecks(scan) {
       status: mixed.length ? "fail" : "pass", detail: mixed.length ? `${mixed.length} resource(s) load over plain HTTP.` : "No mixed content found.",
       evidence: mixed.slice(0, 5).map((u) => ({ label: "Resource", value: u })), provision: "Best practice; supports Rule 6",
       recommendation: mixed.length ? "Load every resource over HTTPS." : "",
+      fix: mixed.length ? `Change http:// to https:// for:\n${mixed.slice(0, 10).join("\n")}\n\n# Or let browsers upgrade them automatically:\nContent-Security-Policy: upgrade-insecure-requests` : "",
     });
   }
   const firstParty = classified.filter((c) => c.party === "first");
@@ -560,6 +743,7 @@ export function runChecks(scan) {
       detail: weak.length ? `${weak.length} of ${firstParty.length} first-party cookie(s) lack Secure, or session cookies lack HttpOnly.` : `All ${firstParty.length} first-party cookie(s) have appropriate flags.`,
       evidence: weak.slice(0, 10).map((c) => ({ label: c.name, value: `Secure: ${c.secure ? "yes" : "no"} · HttpOnly: ${c.httpOnly ? "yes" : "no"} · SameSite: ${c.sameSite || "not set"}` })),
       provision: "Best practice; supports Rule 6", recommendation: weak.length ? "Set Secure on all cookies and HttpOnly on session cookies." : "",
+      fix: weak.length ? weak.slice(0, 8).map((c) => `Set-Cookie: ${c.name}=<value>; Path=/; Secure;${/sess|auth|token|sid|login|jwt/i.test(c.name) ? " HttpOnly;" : ""} SameSite=Lax`).join("\n") : "",
     });
   }
   const versionLeak = ["server", "x-powered-by", "x-aspnet-version"].map((h) => [h, headers[h]]).filter(([, v]) => v && /\d/.test(v));
@@ -568,6 +752,7 @@ export function runChecks(scan) {
     status: versionLeak.length ? "fail" : "pass", detail: versionLeak.length ? "Response headers reveal software version numbers." : "No version numbers in response headers.",
     evidence: (versionLeak.length ? versionLeak : [["server", headers.server || "absent"]]).map(([h, v]) => ({ label: h, value: v })),
     provision: "Best practice; supports Rule 6", recommendation: versionLeak.length ? "Remove version numbers from Server and X-Powered-By headers." : "",
+    fix: versionLeak.length ? "# nginx\nserver_tokens off;\n\n# Apache\nServerTokens Prod\nServerSignature Off\nHeader unset X-Powered-By\n\n# PHP (php.ini)\nexpose_php = Off\n\n# Express\napp.disable('x-powered-by');" : "",
   });
   if (securityTxt) {
     add({
@@ -575,6 +760,11 @@ export function runChecks(scan) {
       status: securityTxt.found ? "pass" : "fail", detail: securityTxt.found ? "A security.txt with a contact is published." : "No security.txt, so researchers have no clear way to report vulnerabilities.",
       evidence: [{ label: "Checked", value: `${securityTxt.url} → ${securityTxt.status || "error"}` }], provision: "Best practice",
       recommendation: securityTxt.found ? "" : "Publish /.well-known/security.txt with a Contact line.",
+      fix: securityTxt.found ? "" : `# File: /.well-known/security.txt
+Contact: mailto:security@${siteHost}
+Expires: ${new Date(scannedAt.getTime() + 365 * 86_400_000).toISOString().slice(0, 10)}T00:00:00.000Z
+Preferred-Languages: en, hi
+Policy: https://${siteHost}/security-policy`,
     });
   }
 
@@ -630,11 +820,60 @@ export function runChecks(scan) {
   add({ category: "children", id: "child-exemptions", title: "Check whether an exemption applies", status: "input", detail: "Some classes (healthcare, educational institutions, crèches) and purposes are partly exempt. Confirm before relying on one.", provision: "Section 9(4); Rule 12, Fourth Schedule" });
 
   // ================= Sharing and transfers =================
+  // Vendors that receive data from visitors' browsers, grouped by company.
+  const vendorOrderEarly = { advertising: 0, session_replay: 1, marketing: 2, analytics: 3, social: 4, functional: 5, unclassified: 6 };
+  const vendorMap = new Map();
+  for (const url of observed) {
+    const host = hostOf(url);
+    if (!host || registrable(host).endsWith(siteHost)) continue;
+    let path = "";
+    try {
+      path = new URL(url).pathname;
+    } catch {
+      // ignore
+    }
+    const t = matchTracker(host, trackerDb, path);
+    const name = companyOf(t?.owner || registrable(host));
+    if (!vendorMap.has(name)) vendorMap.set(name, { name, group: t?.group || "unclassified", domains: new Set(), products: new Set(), requests: 0 });
+    const v = vendorMap.get(name);
+    v.domains.add(host);
+    if (t?.owner && t.owner !== name) v.products.add(t.owner);
+    v.requests += 1;
+    // A company is listed under its most privacy-relevant use.
+    if (t && (vendorOrderEarly[t.group] ?? 9) < (vendorOrderEarly[v.group] ?? 9)) v.group = t.group;
+  }
+  for (const v of vendorMap.values()) v.groupLabel = GROUP_LABEL[v.group] || "Unclassified third party";
+  const vendorOrder = { advertising: 0, session_replay: 1, marketing: 2, analytics: 3, social: 4, functional: 5, unclassified: 6 };
+  const vendors = [...vendorMap.values()]
+    .map((v) => {
+      // Any distinctive word of the company or product name counts, e.g. "Google" or
+      // "DoubleClick" for "Google Ads (DoubleClick)". Functional vendors are not checked.
+      const generic = /^(inc|ltd|llc|the|and|ads|tag|web|manager|analytics|advertising|pixel|insight|sign|apis|search|static|content|cdn|cloud|solutions|technologies|media|marketing|automation|libraries|hosted|services?|privacy|enhanced|uet|bing)$/i;
+      const words = [...new Set(v.name.replace(/[()]/g, " ").split(/[\s/·,-]+/).filter((w) => w.length > 2 && !generic.test(w) && !/\./.test(w)))];
+      const checkable = privacy && v.group !== "functional" && v.group !== "unclassified" && words.length;
+      const named = checkable ? words.some((w) => new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(N)) : null;
+      return { ...v, domains: [...v.domains], products: [...v.products], namedInNotice: named };
+    })
+    .sort((a, b) => vendorOrder[a.group] - vendorOrder[b.group] || b.requests - a.requests);
+  const dataVendors = vendors.filter((v) => v.group !== "functional" && v.group !== "unclassified");
   add({
-    category: "sharing", id: "third-parties", title: "Third-party services on the site", status: "note",
-    detail: `${thirdPartyHosts.size} third-party domain(s) were ${browser ? "contacted on first load" : "referenced in the page source"}.`,
-    evidence: [...thirdPartyHosts].slice(0, 20).map((h) => ({ label: matchTracker(h, trackerDb)?.owner || "Unclassified", value: h })), provision: "Section 8(1)–(2)",
+    category: "sharing", id: "vendors", title: "Vendors receiving data from your site", status: "note",
+    detail: `${vendors.length} third-party compan${vendors.length === 1 ? "y" : "ies"} received requests from visitors' browsers ${browser ? "on first load" : "(from the page source)"}${dataVendors.length ? `, including ${dataVendors.length} for advertising, analytics, marketing or recording: ${dataVendors.map((v) => v.name).join(", ")}` : ""}.`,
+    evidence: vendors.slice(0, 30).map((v) => ({ label: `${v.name} · ${v.groupLabel}`, value: `${v.domains.join(", ")}${v.namedInNotice === true ? " · named in notice" : v.namedInNotice === false ? " · not named in notice" : ""}` })),
+    provision: "Sections 8(1)–(2), 11(1)(b)",
   });
+  if (privacy && dataVendors.length) {
+    const unnamed = dataVendors.filter((v) => v.namedInNotice === false);
+    add({
+      category: "sharing", id: "vendors-in-notice", title: "Notice identifies the vendors that receive data", severity: "medium", penalty: "other",
+      status: unnamed.length ? "fail" : "pass",
+      detail: unnamed.length
+        ? `${unnamed.length} of ${dataVendors.length} advertising, analytics, marketing or recording vendors are not named or described in the notice: ${unnamed.map((v) => v.name).join(", ")}. Users can ask for the identities of everyone their data is shared with.`
+        : "Every advertising, analytics, marketing and recording vendor detected is named in the notice.",
+      evidence: dataVendors.map((v) => ({ label: v.name, value: v.namedInNotice ? "named in notice" : "not found in notice" })),
+      provision: "Sections 5(1)(i), 11(1)(b)", recommendation: unnamed.length ? "List these vendors (or clear categories of them) and what they receive, in the notice or cookie policy." : "",
+    });
+  }
   const sharingRe = /share[sd]? (your )?(personal )?(data|information) with|third[- ]part(y|ies)|service providers?|processors?|vendors?|partners/i;
   noticeCheck({
     category: "sharing", id: "sharing-disclosed", title: "Explains who data is shared with", severity: thirdPartyHosts.size ? "high" : "medium", penalty: "other",
@@ -688,10 +927,17 @@ export function runChecks(scan) {
     add({ category: "related", id: "intermediary-rules", title: "Intermediary grievance officer", severity: "low", penalty: "other", status: gro ? "pass" : "fail", detail: gro ? "A grievance officer is named." : "The site hosts user content but no grievance officer was found.", evidence: [], provision: "IT (Intermediary Guidelines) Rules, 2021, Rule 3", recommendation: gro ? "" : "If you are an intermediary, publish a Grievance Officer's name and contact." });
   }
 
-  return summarise(findings, { scannedAt, trackers, cookies: classified, thirdPartyHosts: [...thirdPartyHosts] });
+  if (blockedByNotice.length) {
+    const nf = findings.find((f) => f.id === "notice-found");
+    nf.detail += ` Without a notice, ${blockedByNotice.length} other requirements are also unmet; they are counted once here instead of as separate gaps.`;
+    nf.evidence.push({ label: "Your notice must cover", value: blockedByNotice.join("; ") });
+    nf.recommendation = "Publish a privacy notice covering: itemised data and purposes, how to withdraw consent, how to complain to the Data Protection Board, rights (access, correction, erasure, nomination) and how to request them, retention, children's data, who data is shared with and where it is processed.";
+  }
+
+  return summarise(findings, { scannedAt, trackers, cookies: classified, thirdPartyHosts: [...thirdPartyHosts], vendors });
 }
 
-function summarise(findings, { scannedAt, trackers, cookies, thirdPartyHosts }) {
+function summarise(findings, { scannedAt, trackers, cookies, thirdPartyHosts, vendors }) {
   const scored = findings.filter((f) => f.status === "pass" || f.status === "fail");
   const total = scored.reduce((s, f) => s + SEVERITY_WEIGHT[f.severity], 0);
   const earned = scored.filter((f) => f.status === "pass").reduce((s, f) => s + SEVERITY_WEIGHT[f.severity], 0);
@@ -731,6 +977,16 @@ function summarise(findings, { scannedAt, trackers, cookies, thirdPartyHosts }) 
     penaltyExposure: {
       highest: bands[0] || null,
       bands,
+      table: PENALTY_TABLE.map((row) => {
+        const gaps = fails.filter((f) => f.penalty === row.key);
+        const inputs = findings.filter((f) => f.status === "input" && f.penalty === row.key);
+        return {
+          ...row,
+          gaps: gaps.map((f) => f.title),
+          inputs: inputs.map((f) => f.title),
+          status: gaps.length ? "Gaps found" : inputs.length ? "Needs your input" : row.scannable ? "No gaps found" : "Not assessable from a website",
+        };
+      }),
       note: "Penalties are imposed per instance by the Data Protection Board after an inquiry, considering the nature, gravity and duration of the breach. The amounts are maximums for each type of breach, not an estimate and not additive.",
     },
     daysToDeadline: daysBetween(scannedAt, CORE_DEADLINE),
@@ -738,5 +994,6 @@ function summarise(findings, { scannedAt, trackers, cookies, thirdPartyHosts }) 
     trackers,
     cookies,
     thirdPartyHosts,
+    vendors,
   };
 }
