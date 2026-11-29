@@ -7,10 +7,13 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "fetch-feeds": "node scripts/fetch-feeds.cjs"
+    "fetch-feeds": "node scripts/fetch-feeds.cjs",
+    "update-trackers": "node scripts/update-trackers.cjs"
   },
   "dependencies": {
+    "@sparticuz/chromium": "^158.0.0",
     "docx": "^8.5.0",
+    "puppeteer-core": "^25.19.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.26.0"
@@ -21,5 +24,8 @@
     "postcss": "^8.4.41",
     "tailwindcss": "^3.4.10",
     "vite": "^5.4.2"
+  },
+  "engines": {
+    "node": "22.x"
   }
 }
