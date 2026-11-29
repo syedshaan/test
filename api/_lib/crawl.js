@@ -3,7 +3,7 @@
 // page type, fetched (plain HTTP, rendered in the browser when the HTML is too thin)
 // and accepted only if its content confirms the type. Every URL tried is recorded.
 
-import { normaliseUrl, safeFetch, htmlToText, titleOf, sameSite } from "./net.js";
+import { normaliseUrl, safeFetch, htmlToText, titleOf } from "./net.js";
 
 const MAX_PAGES = Number(process.env.DPDP_MAX_PAGES) || 25;
 const MAX_SITEMAP_URLS = 3000;
@@ -33,7 +33,7 @@ export const PAGE_TYPES = [
     strongLink: /^cookie (policy|notice|statement)$/i,
     path: /(^|\/)cookies?-?(policy|notice|statement)(\.html?)?\/?$/i,
     paths: ["/cookie-policy", "/cookies-policy", "/cookies"],
-    confirm: (p) => /cookie (policy|notice|statement)/i.test(`${p.title} ${p.h1} ${p.text.slice(0, 1500)}`) && /cookie/i.test(p.text),
+    confirm: (p) => /cookie/i.test(`${p.title} ${p.h1}`) && /cookie (policy|notice|statement)|we use cookies|types of cookies/i.test(p.text),
   },
   {
     kind: "terms",
@@ -42,7 +42,9 @@ export const PAGE_TYPES = [
     strongLink: /^(terms( of (use|service))?|terms\s*(&|and)\s*conditions|t\s*&\s*c|user agreement)$/i,
     path: /(^|\/)(terms|tos|terms-?of-?(use|service)|terms-?(and|&)-?conditions|user-?agreement)(\.html?)?\/?$/i,
     paths: ["/terms", "/terms-of-use", "/terms-and-conditions"],
+    weakLink: /^(policies|legal|legal (information|notices?)|privacy (&|and) terms)$/i,
     confirm: (p) => /terms|conditions|agreement/i.test(`${p.title} ${p.h1}`),
+    confirmCombined: (p) => /terms of (use|service)|terms (&|and) conditions/i.test(p.text),
   },
   {
     kind: "grievance",
@@ -51,7 +53,9 @@ export const PAGE_TYPES = [
     strongLink: /^(contact( us)?|grievance( redressal| officer)?|customer (care|support)|help ?(centre|center))$/i,
     path: /(^|\/)(contact(-?us)?|grievance[\w-]*|support|help(-?cent(re|er))?|customer-?care)(\.html?)?\/?$/i,
     paths: ["/contact", "/contact-us", "/grievance", "/grievance-redressal"],
-    confirm: (p) => /contact|grievance|support|help/i.test(`${p.title} ${p.h1} ${p.url}`),
+    confirm: (p) =>
+      /contact|grievance|support|help|customer care/i.test(`${p.title} ${p.h1}`) &&
+      /@[a-z0-9-]+\.|\+?\d[\d\s-]{8,}|<form|grievance officer/i.test(`${p.text} ${p.html.slice(0, 200_000)}`),
   },
   {
     kind: "signup",
@@ -84,6 +88,16 @@ export const PAGE_TYPES = [
   },
 ];
 
+// "shop.example.co.in" and "www.example.co.in" share the site "example.co.in".
+export function siteOf(host) {
+  const parts = host.toLowerCase().replace(/^www\./, "").split(".");
+  const n = /^(co|org|net|gov|ac|edu|com|nic|res|gen|firm|ind)$/.test(parts[parts.length - 2] || "") && parts.length > 2 ? 3 : 2;
+  return parts.slice(-n).join(".");
+}
+
+// Links to another domain are followed only when clearly labelled as a legal page.
+const EXTERNAL_LEGAL = /^(privacy|privacy (policy|notice|statement)|cookie (policy|notice)|terms( of (use|service))?|terms\s*(&|and)\s*conditions|grievance( redressal| officer)?)$/i;
+
 function extractLinks(html, baseUrl) {
   const out = [];
   const regions = [
@@ -100,11 +114,14 @@ function extractLinks(html, baseUrl) {
     } catch {
       continue;
     }
-    if (!/^https?:$/.test(url.protocol) || !sameSite(url.hostname, base.hostname)) continue;
+    if (!/^https?:$/.test(url.protocol)) continue;
+    const text = htmlToText(m[2]).slice(0, 120);
+    const external = siteOf(url.hostname) !== siteOf(base.hostname);
+    if (external && !EXTERNAL_LEGAL.test(text.trim())) continue;
     url.hash = "";
     let region = "body";
     for (const [start, [end, name]] of regionOf) if (m.index >= start && m.index < end) region = name;
-    out.push({ url: url.toString(), text: htmlToText(m[2]).slice(0, 120), region, source: `${region} link` });
+    out.push({ url: url.toString(), text, region, external, source: `${region} link${external ? " (other domain)" : ""}` });
   }
   return out;
 }
@@ -143,7 +160,14 @@ async function sitemapUrls(origin, log) {
       log.push({ url: sm, status: 0, result: "failed" });
     }
   }
-  return urls.slice(0, MAX_SITEMAP_URLS);
+  const site = siteOf(new URL(origin).hostname);
+  return urls.filter((u) => {
+    try {
+      return siteOf(new URL(u).hostname) === site;
+    } catch {
+      return false;
+    }
+  }).slice(0, MAX_SITEMAP_URLS);
 }
 
 function rank(type, candidate) {
@@ -160,9 +184,11 @@ function rank(type, candidate) {
   else if (type.link.test(candidate.text)) score += 3;
   if (type.path.test(path)) score += 5;
   else if (type.link.test(path)) score += 1;
+  if (score === 0) return 0; // the footer bonus only boosts links that already match
   if (candidate.region === "footer") score += 2;
   if (candidate.source === "sitemap" && type.path.test(path)) score += 1;
   if (path.split("/").filter(Boolean).length > 3) score -= 2; // deep article paths are rarely legal pages
+  if (candidate.external && !type.strongLink.test(candidate.text.trim())) return 0;
   return score;
 }
 
@@ -253,26 +279,51 @@ export async function crawlSite(home, browser, deadline) {
     deadline
   );
 
+  const h1Of = (html) => htmlToText((html.match(/<h1[\s\S]*?<\/h1>/i) || [])[0] || "");
+  const fingerprint = (p) => `${p.title}|${p.h1 ?? h1Of(p.html)}`;
+  const homeFingerprint = fingerprint({ title: titleOf(home.html), html: home.html });
   const pages = {};
   const triedByKind = {};
+  const unconfirmed = {};
   for (const type of PAGE_TYPES) {
     pages[type.kind] = null;
     triedByKind[type.kind] = [];
     for (const c of plan.get(type.kind)) {
       const page = fetched.get(c.url);
       const entry = log.find((l) => l.url === c.url);
-      const ok = page && page.status === 200 && /html|text\/plain/i.test(page.contentType);
-      const combined = ok && !type.confirm(page) && Boolean(type.confirmCombined?.(page));
-      const confirmed = ok && (type.confirm(page) || combined);
+      let current = page;
+      // Single-page apps answer every path with the homepage; a guessed path that returns
+      // the homepage is not the page we are looking for.
+      const homepageFallback = current && c.source === "common path" && fingerprint(current) === homeFingerprint;
+      const ok = current && current.status === 200 && /html|text\/plain/i.test(current.contentType) && !homepageFallback;
+      let combined = ok && !type.confirm(current) && Boolean(type.confirmCombined?.(current));
+      let confirmed = ok && (type.confirm(current) || combined);
+      // Content built by JavaScript: render in the browser and check again.
+      if (ok && !confirmed && browser && !current.rendered && rank(type, c) >= 5 && Date.now() < deadline) {
+        try {
+          const r = await browser.renderPage(current.url);
+          current = { ...current, html: r.html, text: r.text.slice(0, 300_000), rendered: true };
+          current.title = titleOf(current.html);
+          current.h1 = htmlToText((current.html.match(/<h1[\s\S]*?<\/h1>/i) || [])[0] || "");
+          fetched.set(c.url, current);
+          combined = !type.confirm(current) && Boolean(type.confirmCombined?.(current));
+          confirmed = type.confirm(current) || combined;
+        } catch {
+          // keep the unconfirmed result
+        }
+      }
+      if (ok && !confirmed && !unconfirmed[type.kind] && rank(type, c) >= 6) {
+        unconfirmed[type.kind] = { url: c.url, linkText: c.text, status: current.status, words: current.text.split(/\s+/).length };
+      }
       triedByKind[type.kind].push({
         url: c.url,
         status: page?.status ?? entry?.status ?? "not fetched",
         source: c.source,
-        result: combined ? "accepted (privacy section within a combined page)" : confirmed ? "accepted" : !page ? entry?.result || "not fetched (time or page limit)" : !ok ? "not a usable page" : "content did not match",
+        result: combined ? `accepted (${type.label.toLowerCase()} section within a combined page)` : confirmed ? `accepted${current?.rendered ? " (rendered)" : ""}` : !page ? entry?.result || "not fetched (time or page limit)" : homepageFallback ? "returned the homepage (page does not exist)" : !ok ? "not a usable page" : `content did not match${current?.rendered ? " (after rendering)" : ""}`,
       });
       if (!ok) continue;
       if (confirmed) {
-        pages[type.kind] = { ...page, combined, foundVia: `${c.source}${c.text ? ` ("${c.text}")` : ""}`, viaHomeLink: c.region !== "sitemap" && c.region !== "guess" };
+        pages[type.kind] = { ...current, combined, foundVia: `${c.source}${c.text ? ` ("${c.text}")` : ""}`, viaHomeLink: c.region !== "sitemap" && c.region !== "guess" };
         if (entry) entry.accepted = [...(entry.accepted || []), type.label];
         break;
       } else if (entry) {
@@ -285,6 +336,7 @@ export async function crawlSite(home, browser, deadline) {
     pages,
     log,
     triedByKind,
+    unconfirmed,
     candidatesConsidered: all.length,
     homeLinkCount: homeLinks.length,
     footerLinkCount: homeLinks.filter((l) => l.region === "footer").length,
