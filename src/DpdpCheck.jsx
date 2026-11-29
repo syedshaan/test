@@ -289,7 +289,7 @@ function TrackingTab({ report }) {
               <tr key={v.name} className="border-t border-slate-100">
                 <td className="p-3 font-semibold text-slate-900">{v.name}</td>
                 <td className="p-3 text-slate-700">{v.groupLabel}</td>
-                <td className="p-3 text-xs">{v.namedInNotice === true ? "Yes" : v.namedInNotice === false ? <strong className="text-rose-700">No</strong> : report.privacyNoticeUrl ? "—" : "No notice"}</td>
+                <td className="p-3 text-xs">{v.namedInNotice === true ? "Yes" : v.namedInNotice === false ? <strong className="text-rose-700">No</strong> : report.privacyNotice?.state === "found" || report.privacyNotice?.state === "unrecognised" ? "—" : "No notice"}</td>
                 <td className="break-all p-3 font-mono text-xs text-slate-600">{v.domains.join(", ")}</td>
               </tr>
             ))}
@@ -496,10 +496,13 @@ export default function DpdpCheck() {
             <p className="mr-auto break-all text-sm text-slate-600">
               <strong className="text-slate-900">{report.url}</strong>
               {" · "}Privacy notice:{" "}
-              {report.privacyNoticeUrl ? (
-                <a href={report.privacyNoticeUrl} target="_blank" rel="noopener noreferrer" className="text-brand-700 underline">{report.privacyNoticeUrl}</a>
-              ) : (
-                "not found"
+              <strong className={report.privacyNotice?.state === "found" ? "text-emerald-700" : "text-rose-700"}>
+                {report.privacyNoticeLabel || (report.privacyNoticeUrl ? "Found" : "Not found")}
+              </strong>
+              {report.privacyNoticeUrl && (
+                <>
+                  {" "}(<a href={report.privacyNoticeUrl} target="_blank" rel="noopener noreferrer" className="text-brand-700 underline">{report.privacyNoticeUrl}</a>)
+                </>
               )}
             </p>
             <button onClick={() => exportReport("docx")} className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold shadow-sm hover:bg-slate-50">
