@@ -180,7 +180,7 @@ export default function DpdpCheck() {
 
       <DpdpDeadlineBanner />
 
-      {busy && <p className="mt-8 text-center text-slate-500">Scanning the website and its privacy, terms, cookie, contact and sign-up pages. This can take up to a minute...</p>}
+      {busy && <p className="mt-8 text-center text-slate-500">Scanning the website and its privacy, terms, cookie, contact and sign-up pages. This usually takes under a minute, but slow websites can take a few minutes...</p>}
       {error && <p role="alert" className="mt-8 rounded-xl bg-rose-50 p-4 text-rose-800">{error}</p>}
 
       {report && (
