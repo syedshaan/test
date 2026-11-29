@@ -8,7 +8,8 @@
 
 import { hostIsPublic, USER_AGENT } from "./net.js";
 
-const SETTLE_MS = Number(process.env.DPDP_BROWSER_SETTLE_MS) || 8000;
+// Extra wait after the network goes quiet, for tags that fire on a timer.
+const SETTLE_MS = Number(process.env.DPDP_BROWSER_SETTLE_MS) || 2500;
 // Separate clean visits to the homepage. Some trackers (data brokers, ad tags) load late,
 // only on scroll, or only on some visits, so results from all passes are combined.
 const PASSES = Math.max(1, Number(process.env.DPDP_BROWSER_PASSES) || 2);
@@ -122,11 +123,11 @@ function readStorage() {
 // consent, so anything that loads is still "before consent".
 async function slowScroll(page) {
   await page.evaluate(async () => {
-    const step = Math.max(400, Math.floor(window.innerHeight * 0.8));
+    // Eight quick steps down the page are enough to trigger lazy-loaded tags.
     const max = Math.min(document.body?.scrollHeight || 0, 20000);
-    for (let y = 0; y < max; y += step) {
-      window.scrollTo(0, y);
-      await new Promise((r) => setTimeout(r, 350));
+    for (let i = 1; i <= 8; i += 1) {
+      window.scrollTo(0, (max * i) / 8);
+      await new Promise((r) => setTimeout(r, 200));
     }
     window.scrollTo(0, 0);
   }).catch(() => {});
@@ -148,19 +149,19 @@ async function capturePass(browser, guard, url, pass) {
 
     const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT_MS });
     try {
-      await page.waitForNetworkIdle({ idleTime: 1500, timeout: 20_000 });
+      await page.waitForNetworkIdle({ idleTime: 1000, timeout: 8000 });
     } catch {
-      // busy pages never go idle; the settle time below still applies
+      // busy pages never go idle; carry on after the cap
     }
     // The banner is read before scrolling, as a first-time visitor would see it.
     const banner = await page.evaluate(detectBanner).catch(() => ({ found: false }));
     await slowScroll(page);
-    await new Promise((r) => setTimeout(r, SETTLE_MS));
     try {
-      await page.waitForNetworkIdle({ idleTime: 1500, timeout: 10_000 });
+      await page.waitForNetworkIdle({ idleTime: 1000, timeout: 5000 });
     } catch {
       // continue
     }
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
 
     const { cookies } = await cdp.send("Network.getAllCookies");
     const [html, storage, finalUrl, text] = await Promise.all([
@@ -189,15 +190,10 @@ async function capturePass(browser, guard, url, pass) {
 }
 
 async function captureHome(browser, guard, url) {
-  const passes = [];
-  for (let i = 1; i <= PASSES; i += 1) {
-    try {
-      passes.push(await capturePass(browser, guard, url, i));
-    } catch (error) {
-      if (!passes.length && i === PASSES) throw error;
-    }
-  }
-  if (!passes.length) throw new Error("No browser pass completed");
+  // Visits run at the same time in separate private sessions.
+  const settled = await Promise.allSettled(Array.from({ length: PASSES }, (_, i) => capturePass(browser, guard, url, i + 1)));
+  const passes = settled.filter((r) => r.status === "fulfilled").map((r) => r.value);
+  if (!passes.length) throw settled[0].reason || new Error("No browser pass completed");
   const first = passes[0];
 
   const cookieMap = new Map();
@@ -244,7 +240,7 @@ async function renderPage(browser, guard, url) {
   try {
     const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT_MS });
     try {
-      await page.waitForNetworkIdle({ idleTime: 800, timeout: 8000 });
+      await page.waitForNetworkIdle({ idleTime: 700, timeout: 5000 });
     } catch {
       // continue with what has rendered
     }
