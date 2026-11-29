@@ -121,12 +121,12 @@ export default async function handler(req, res) {
       method: {
         summary:
           mode === "browser"
-            ? "The homepage was loaded in a headless Chromium browser with no clicks or consent given. All network requests, cookies (first and third party), localStorage and sessionStorage were recorded, and any visible consent banner was inspected. Legal and contact pages were then located and analysed."
+            ? "The homepage was loaded several times in a headless Chromium browser, each in a clean private session, with no clicks or consent given. All network requests, cookies (first and third party), localStorage and sessionStorage were recorded, and any visible consent banner was inspected. Legal and contact pages were then located and analysed."
             : "A headless browser was not available for this scan, so pages were fetched as plain HTML. Scripts did not run, so trackers, cookies and banners added by JavaScript may be missing.",
         steps: [
           `Fetched ${plain.finalUrl} over HTTP(S) to record response headers, the redirect chain and cookies set by the server.`,
           mode === "browser"
-            ? `Rendered the homepage in Chromium and waited for network activity to settle; recorded ${capture.requests.length} requests and ${capture.cookies.length} cookies before any interaction.`
+            ? `Loaded the homepage in Chromium ${capture.passes} time(s), each in a fresh private session with no clicks or consent, scrolling slowly so lazy-loaded tags fire; recorded ${capture.requests.length} requests and ${capture.cookies.length} unique cookies across the visits.`
             : `Browser rendering unavailable${browserError ? ` (${browserError})` : ""}; analysed the server HTML only.`,
           `Collected ${crawl.candidatesConsidered} candidate links from ${crawl.homeLinkCount} homepage links (${crawl.footerLinkCount} in the footer), ${crawl.sitemapUrlCount} sitemap URLs and common legal-page paths.`,
           `Fetched ${crawl.log.length} candidate pages and confirmed page types by their content (privacy notice, cookie policy, terms, grievance/contact, sign-up, children, rights request).`,
