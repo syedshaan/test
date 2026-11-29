@@ -71,7 +71,7 @@ function summaryModel(report) {
       `${evidenceCount} pieces of evidence: URLs checked, header values, cookie names, tracker requests and matched text`,
       `A ${report.counts.input}-item checklist of internal obligations to confirm`,
       `Full lists of ${report.vendors.length} vendors, ${report.trackers.length} trackers and ${report.cookies.length} cookies`,
-      "Penalty exposure by Schedule item, method statement and sources",
+      "Method statement, URLs checked, timeline and sources",
     ],
   };
 }
@@ -223,14 +223,13 @@ export async function downloadDpdpDocx(report) {
       sm.areas.map((a) => [a.label, String(a.passed), String(a.failed), String(a.inputs), cell(a.rating, { text: { bold: true, color: RATING_COLOR[a.rating] } })]),
       [44, 12, 12, 14, 18]
     ),
-    h2("Top 5 priorities"),
-    sm.top.length
-      ? table(["#", "What needs attention", "Severity", "Why it matters"], sm.top.map((x) => [String(x.rank), x.title, sevCell(x.severity), x.recommendation || ""]), [6, 32, 12, 50])
+    h2("Priorities"),
+    p("Every gap found, in the order to fix it: most severe first, then by penalty category.", { size: 18, color: "475569" }),
+    report.priorities.length
+      ? table(["#", "What needs attention", "Severity", "What to do"], report.priorities.map((x) => [String(x.rank), x.title, sevCell(x.severity), x.recommendation || ""]), [6, 32, 12, 50])
       : p("No verified gaps were found. Work through the internal checklist in the full report."),
-    h2("Penalty exposure"),
-    sm.penaltiesInvolved.length
-      ? table(["Type of breach", "Maximum", "Gaps"], sm.penaltiesInvolved.map((r) => [`${r.breach} (${r.provision})`, r.max, String(r.gaps.length)]), [62, 24, 14])
-      : p("No gaps fall under a penalty category in this scan."),
+    h2("Penalty exposure by Schedule item"),
+    table(["#", "Type of breach", "Maximum", "This scan"], penaltyRows, [5, 43, 18, 34]),
     p(report.penaltyExposure.note, { size: 16, italics: true, color: "64748B" }, { spacing: { before: 60 } }),
     h2("Get the full report"),
     p("The full report gives your team everything needed to close these gaps:"),
@@ -259,28 +258,11 @@ export async function downloadDpdpDocx(report) {
     new Paragraph({ spacing: { after: 160 }, children: [run("PART B · FULL REPORT (FINAL OUTPUT)", { bold: true, size: 20, color: "FFFFFF", shading: { type: ShadingType.CLEAR, color: "auto", fill: "0F172A" } })] }),
     new Paragraph({ spacing: { after: 120 }, children: [run("Detailed findings, exact fixes and evidence", { bold: true, size: 44, color: "0F172A" })] }),
     p(`${report.url} · Report ID ${report.reportId}`, { color: "475569" }),
-    p("Contents: 1. Priorities and penalty exposure · 2. Gaps found, with exact fixes and evidence · 3. Needs your input · 4. Checks passed · Appendices A–D (vendors and trackers, cookies, method statement, timeline and penalties).", { color: "475569" }, { spacing: { before: 200 } }),
+    p("Contents: 1. Gaps found, with exact fixes and evidence · 2. Needs your input · 3. Checks passed · Appendices A–D (vendors and trackers, cookies, method statement, timeline and penalties).", { color: "475569" }, { spacing: { before: 200 } }),
     new Paragraph({ children: [new PageBreak()] }),
   ];
 
-  // Part B opens with the full priority list and penalty table; the executive summary
-  // itself is in Part A.
-  const summary = [
-    h1("1. Priorities and penalty exposure"),
-    h2("Fix first"),
-    report.priorities.length
-      ? table(
-          ["#", "Gap", "Severity", "What to do"],
-          report.priorities.slice(0, 10).map((x) => [String(x.rank), x.title, sevCell(x.severity), x.recommendation || ""]),
-          [6, 30, 12, 52]
-        )
-      : p("No verified gaps."),
-    h2("Penalty exposure by Schedule item"),
-    table(["#", "Type of breach", "Maximum", "This scan"], penaltyRows, [5, 43, 18, 34]),
-    p(report.penaltyExposure.note, { size: 16, italics: true, color: "64748B" }, { spacing: { before: 80 } }),
-  ];
-
-  const gapSection = [h1("2. Gaps found")];
+  const gapSection = [h1("1. Gaps found")];
   for (const s of ["critical", "high", "medium", "low"]) {
     const items = fails.filter((f) => f.severity === s);
     if (!items.length) continue;
@@ -290,12 +272,12 @@ export async function downloadDpdpDocx(report) {
   if (!fails.length) gapSection.push(p("No verified gaps were found."));
 
   const inputSection = [
-    h1("3. Needs your input"),
+    h1("2. Needs your input"),
     p("These obligations cannot be checked from a public website. They are not counted in the score. Confirm each one internally."),
     table(["Done", "Obligation", "What to confirm", "Provision"], inputs.map((f) => ["☐", f.title, f.detail, f.provision]), [7, 25, 50, 18]),
   ];
   const passSection = [
-    h1("4. Checks passed"),
+    h1("3. Checks passed"),
     table(["Check", "Area", "Severity", "Provision"], passes.map((f) => [f.title, cat[f.category], SEV[f.severity].label, f.provision]), [38, 28, 12, 22]),
     ...(notes.length ? [h2("Notes"), ...notes.map((n) => p(`${n.title}: ${n.detail}`))] : []),
   ];
@@ -367,7 +349,7 @@ export async function downloadDpdpDocx(report) {
     sections: [
       { properties: margins, children: cover },
       { properties: margins, headers: { default: pageHeader("Part A: Summary") }, footers: { default: pageFooter() }, children: partA },
-      { properties: margins, headers: { default: pageHeader("Part B: Full report") }, footers: { default: pageFooter() }, children: [...partBDivider, ...summary, ...gapSection, ...inputSection, ...passSection, ...appendix] },
+      { properties: margins, headers: { default: pageHeader("Part B: Full report") }, footers: { default: pageFooter() }, children: [...partBDivider, ...gapSection, ...inputSection, ...passSection, ...appendix] },
     ],
   });
   const blob = await Packer.toBlob(doc);
@@ -431,7 +413,8 @@ pre.fix { background: #0f172a; color: #a7f3d0; border-radius: 6pt; padding: 7pt 
 .partlabel { display: inline-block; align-self: flex-start; background: #${BRAND}; color: #fff; font-weight: 800; font-size: 9pt; letter-spacing: .12em; padding: 3pt 9pt; border-radius: 4pt; margin: 6pt 0; }
 .partlabel.dark { background: #0f172a; }
 .partA { page-break-after: always; }
-.partA table { page-break-inside: avoid; } tr { page-break-inside: avoid; }
+tr { page-break-inside: avoid; }
+table.fixed { table-layout: fixed; } table.fixed td:first-child, table.fixed th:first-child { white-space: nowrap; }
 .partA h3 { page-break-after: avoid; margin-top: 10pt; }
 .divider { min-height: 250mm; display: flex; flex-direction: column; justify-content: center; page-break-after: always; }
 .divider h1 { font-size: 28pt; margin: 6pt 0; } .divider .sub { color: #475569; font-size: 11pt; }
@@ -483,10 +466,11 @@ pre.fix { background: #0f172a; color: #a7f3d0; border-radius: 6pt; padding: 7pt 
 </table>
 <h3>Scorecard by area</h3>
 <table><thead><tr><th>Area</th><th>Passed</th><th>Gaps</th><th>To confirm</th><th>Rating</th></tr></thead><tbody>${rows(sm.areas.map((a) => [esc(a.label), a.passed, a.failed, a.inputs, `<b style="color:#${RATING_COLOR[a.rating]}">${esc(a.rating)}</b>`]))}</tbody></table>
-<h3>Top 5 priorities</h3>
-${sm.top.length ? `<table><thead><tr><th>#</th><th>What needs attention</th><th>Severity</th><th>Why it matters</th></tr></thead><tbody>${rows(sm.top.map((x) => [x.rank, esc(x.title), sevBadge(x.severity), esc(x.recommendation)]))}</tbody></table>` : "<p>No verified gaps were found.</p>"}
-<h3>Penalty exposure</h3>
-${sm.penaltiesInvolved.length ? `<table><thead><tr><th>Type of breach</th><th>Maximum</th><th>Gaps</th></tr></thead><tbody>${rows(sm.penaltiesInvolved.map((r) => [`${esc(r.breach)} <span class="meta">(${esc(r.provision)})</span>`, esc(r.max), r.gaps.length]))}</tbody></table>` : "<p>No gaps fall under a penalty category in this scan.</p>"}
+<h3>Priorities</h3>
+<p class="meta">Every gap found, in the order to fix it: most severe first, then by penalty category.</p>
+${report.priorities.length ? `<table class="fixed"><colgroup><col style="width:6%"><col style="width:34%"><col style="width:12%"><col style="width:48%"></colgroup><thead><tr><th>#</th><th>What needs attention</th><th>Severity</th><th>What to do</th></tr></thead><tbody>${rows(report.priorities.map((x) => [x.rank, esc(x.title), sevBadge(x.severity), esc(x.recommendation)]))}</tbody></table>` : "<p>No verified gaps were found.</p>"}
+<h3>Penalty exposure by Schedule item</h3>
+<table class="fixed"><colgroup><col style="width:5%"><col style="width:45%"><col style="width:18%"><col style="width:32%"></colgroup><thead><tr><th>#</th><th>Type of breach</th><th>Maximum</th><th>This scan</th></tr></thead><tbody>${rows(report.penaltyExposure.table.map((r) => [r.item, `${esc(r.breach)} <span class="meta">(${esc(r.provision)})</span>`, esc(r.max), `<b style="color:${r.gaps.length ? "#be123c" : r.inputs.length ? "#6d28d9" : "#15803d"}">${esc(r.status)}</b>${r.gaps.length ? `<ul>${r.gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul>` : ""}`]))}</tbody></table>
 <p class="meta">${esc(report.penaltyExposure.note)}</p>
 <h3>Get the full report</h3>
 <p>The full report gives your team everything needed to close these gaps:</p>
@@ -500,22 +484,15 @@ ${sm.penaltiesInvolved.length ? `<table><thead><tr><th>Type of breach</th><th>Ma
   <div class="partlabel dark">PART B · FULL REPORT (FINAL OUTPUT)</div>
   <h1>Detailed findings, exact fixes and evidence</h1>
   <div class="sub">${esc(report.url)} · Report ID <span class="mono">${esc(report.reportId)}</span></div>
-  <p class="sub" style="margin-top:14pt">Contents: 1. Priorities and penalty exposure · 2. Gaps found, with exact fixes and evidence · 3. Needs your input · 4. Checks passed · Appendices A–D (vendors and trackers, cookies, method statement, timeline and penalties).</p>
+  <p class="sub" style="margin-top:14pt">Contents: 1. Gaps found, with exact fixes and evidence · 2. Needs your input · 3. Checks passed · Appendices A–D (vendors and trackers, cookies, method statement, timeline and penalties).</p>
 </section>
-<h2>1. Priorities and penalty exposure</h2>
-<h3>Fix first</h3>
-${report.priorities.length ? `<table><thead><tr><th>#</th><th>Gap</th><th>Severity</th><th>What to do</th></tr></thead><tbody>${rows(report.priorities.slice(0, 10).map((x) => [x.rank, esc(x.title), sevBadge(x.severity), esc(x.recommendation)]))}</tbody></table>` : "<p>No verified gaps.</p>"}
-<h3>Penalty exposure by Schedule item</h3>
-<table><thead><tr><th>#</th><th>Type of breach</th><th>Maximum</th><th>This scan</th></tr></thead><tbody>${rows(report.penaltyExposure.table.map((r) => [r.item, `${esc(r.breach)} <span class="meta">(${esc(r.provision)})</span>`, esc(r.max), `<b style="color:${r.gaps.length ? "#be123c" : r.inputs.length ? "#6d28d9" : "#15803d"}">${esc(r.status)}</b>${r.gaps.length ? `<ul>${r.gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul>` : ""}`]))}</tbody></table>
-<p class="meta">${esc(report.penaltyExposure.note)}</p>
+<h2>1. Gaps found</h2>${gaps || "<p>No verified gaps were found.</p>"}
 
-<h2>2. Gaps found</h2>${gaps || "<p>No verified gaps were found.</p>"}
-
-<h2>3. Needs your input</h2>
+<h2>2. Needs your input</h2>
 <p>These obligations cannot be checked from a public website and are not counted in the score.</p>
 <table><thead><tr><th>Done</th><th>Obligation</th><th>What to confirm</th><th>Provision</th></tr></thead><tbody>${rows(inputs.map((f) => ["☐", esc(f.title), esc(f.detail), esc(f.provision)]))}</tbody></table>
 
-<h2>4. Checks passed</h2>
+<h2>3. Checks passed</h2>
 <table><thead><tr><th>Check</th><th>Area</th><th>Severity</th><th>Provision</th></tr></thead><tbody>${rows(passes.map((f) => [esc(f.title), esc(cat[f.category]), SEV[f.severity].label, esc(f.provision)]))}</tbody></table>
 ${notes.length ? `<h3>Notes</h3>${notes.map((n) => `<p><b>${esc(n.title)}:</b> ${esc(n.detail)}</p>`).join("")}` : ""}
 
