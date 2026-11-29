@@ -1,0 +1,31 @@
+name: Update tracker list
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Rebuild api/_data/trackers.json from DuckDuckGo Tracker Radar
+        run: node scripts/update-trackers.cjs
+
+      - name: Commit changes
+        run: |
+          git config user.name "pleadlaw-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add api/_data/trackers.json
+          git diff --staged --quiet || git commit -m "Update tracker list"
+          git pull --rebase origin main
+          git push
