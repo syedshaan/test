@@ -200,6 +200,15 @@ function rank(type, candidate) {
   return score;
 }
 
+// Page text without the site header, menus and footer, so navigation links (product
+// categories, footer link lists) are not mistaken for the page's own content.
+export function mainTextOf(html) {
+  const main = (String(html || "").match(/<main[\s\S]*?<\/main>|<article[\s\S]*?<\/article>/i) || [])[0];
+  const source = main || String(html || "").replace(/<(header|nav|footer|aside)\b[\s\S]*?<\/\1>/gi, " ");
+  const text = htmlToText(source);
+  return text.length > 200 ? text.slice(0, 300_000) : htmlToText(html).slice(0, 300_000);
+}
+
 async function fetchPage(url, browser) {
   const res = await safeFetch(url, { timeout: PAGE_TIMEOUT_MS });
   const type = String(res.headers["content-type"] || "");
@@ -223,6 +232,7 @@ async function fetchPage(url, browser) {
   }
   page.title = titleOf(page.html);
   page.h1 = htmlToText((page.html.match(/<h1[\s\S]*?<\/h1>/i) || [])[0] || "");
+  page.mainText = mainTextOf(page.html);
   return page;
 }
 
@@ -313,6 +323,7 @@ export async function crawlSite(home, browser, deadline) {
           current = { ...current, html: r.html, text: r.text.slice(0, 300_000), rendered: true };
           current.title = titleOf(current.html);
           current.h1 = htmlToText((current.html.match(/<h1[\s\S]*?<\/h1>/i) || [])[0] || "");
+          current.mainText = mainTextOf(current.html);
           fetched.set(c.url, current);
           combined = !type.confirm(current) && Boolean(type.confirmCombined?.(current));
           confirmed = type.confirm(current) || combined;
@@ -321,7 +332,13 @@ export async function crawlSite(home, browser, deadline) {
         }
       }
       if (ok && !confirmed && !unconfirmed[type.kind] && rank(type, c) >= 6) {
-        unconfirmed[type.kind] = { url: c.url, linkText: c.text, status: current.status, words: current.text.split(/\s+/).length };
+        unconfirmed[type.kind] = {
+          ...current,
+          linkText: c.text,
+          words: (current.mainText || current.text).split(/\s+/).filter(Boolean).length,
+          foundVia: `${c.source}${c.text ? ` ("${c.text}")` : ""}`,
+          viaHomeLink: c.region !== "sitemap" && c.region !== "guess",
+        };
       }
       triedByKind[type.kind].push({
         url: c.url,
