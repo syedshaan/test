@@ -54,8 +54,8 @@ async function main() {
       source: "ddg",
     };
   }
-  const extra = JSON.parse(fs.readFileSync(EXTRA, "utf8")).trackers;
-  for (const [domain, t] of Object.entries(extra)) trackers[domain] = { ...t, source: "pleadlaw" };
+  const extraFile = JSON.parse(fs.readFileSync(EXTRA, "utf8"));
+  for (const [domain, t] of Object.entries(extraFile.trackers)) trackers[domain] = { ...t, source: "pleadlaw" };
 
   // CNAME cloaking: first-party subdomains that point at a tracker.
   const cnames = {};
@@ -67,6 +67,7 @@ async function main() {
     attribution: "Tracker data from DuckDuckGo Tracker Radar (CC BY-NC-SA 4.0) and Pleadlaw additions.",
     trackers,
     cnames,
+    pathRules: extraFile.pathRules || [],
   };
   fs.writeFileSync(OUT, JSON.stringify(out));
   console.log(`Wrote ${Object.keys(trackers).length} trackers and ${Object.keys(cnames).length} CNAMEs to ${OUT}`);
