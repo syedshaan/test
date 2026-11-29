@@ -13,7 +13,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
@@ -28,6 +28,11 @@ jobs:
           node --check api/consultation.js
           node --check api/dpdp-scan.js
           node --check api/_lib/dpdp-checks.js
+          node --check api/_lib/net.js
+          node --check api/_lib/browser.js
+          node --check api/_lib/crawl.js
+          node --check scripts/update-trackers.cjs
+          node -e "JSON.parse(require('fs').readFileSync('api/_data/trackers.json','utf8'))"
           node --check api/_lib/http.js
           node --check api/_lib/legal-references.js
           node --check scripts/fetch-feeds.cjs
