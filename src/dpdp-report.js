@@ -84,6 +84,15 @@ export async function downloadDpdpDocx(report) {
       p(f.detail),
     ];
     if (f.recommendation) out.push(new Paragraph({ spacing: { after: 80 }, children: [run("What to do: ", { bold: true }), run(f.recommendation)] }));
+    if (f.status === "fail" && f.fix) {
+      out.push(p("Exact fix", { bold: true, size: 18, color: "0F172A" }, { spacing: { before: 60, after: 40 } }));
+      out.push(
+        new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          rows: [new TableRow({ children: [cell(f.fix.split("\n").map((line) => p(line || " ", { font: "Consolas", size: 16, color: "E2E8F0" }, { spacing: { after: 0 } })), { fill: "0F172A", borders: { top: none, bottom: none, left: none, right: none } })] })],
+        })
+      );
+    }
     if (f.evidence?.length) {
       out.push(
         new Table({
@@ -126,6 +135,15 @@ export async function downloadDpdpDocx(report) {
     new Paragraph({ children: [new PageBreak()] }),
   ];
 
+  const penaltyRows = report.penaltyExposure.table.map((r) => [
+    String(r.item),
+    `${r.breach} (${r.provision})`,
+    r.max,
+    cell(
+      [p(r.status, { bold: true, color: r.gaps.length ? "BE123C" : r.inputs.length ? "6D28D9" : "15803D" }, { spacing: { after: 20 } }), ...r.gaps.map((g) => p(`• ${g}`, { size: 16 }, { spacing: { after: 0 } }))],
+      { width: 34 }
+    ),
+  ]);
   const summary = [
     h1("1. Executive summary"),
     p(
@@ -141,10 +159,13 @@ export async function downloadDpdpDocx(report) {
         ["Privacy notice", report.privacyNoticeUrl || "Not found"],
         ["Trackers on first load", `${report.trackers.length} compan${report.trackers.length === 1 ? "y" : "ies"}`],
         ["Cookies before any choice", `${report.cookies.length} (${report.cookies.filter((c) => c.tracking).length} tracking)`],
-        ["Highest penalty category involved", report.penaltyExposure.highest ? `${report.penaltyExposure.highest.label}, ${report.penaltyExposure.highest.max}` : "None"],
+        ["Penalty categories involved", report.penaltyExposure.table.filter((r) => r.gaps.length).map((r) => `${r.provision} (${r.max.toLowerCase()})`).join("; ") || "None"],
+        ["Vendors receiving data", `${report.vendors.length} (${report.vendors.filter((v) => !["functional", "unclassified"].includes(v.group)).length} advertising, analytics, marketing or recording)`],
       ],
       [32, 68]
     ),
+    h2("Penalty exposure by Schedule item"),
+    table(["#", "Type of breach", "Maximum", "This scan"], penaltyRows, [5, 43, 18, 34]),
     p(report.penaltyExposure.note, { size: 16, italics: true, color: "64748B" }, { spacing: { before: 80 } }),
     h2("Fix first"),
     report.priorities.length
@@ -176,15 +197,19 @@ export async function downloadDpdpDocx(report) {
     ...(notes.length ? [h2("Notes"), ...notes.map((n) => p(`${n.title}: ${n.detail}`))] : []),
   ];
   const appendix = [
-    h1("Appendix A. Trackers on first load"),
+    h1("Appendix A. Vendors receiving data"),
+    report.vendors.length
+      ? table(["Company", "Type", "Named in notice", "Domains"], report.vendors.map((v) => [v.name, v.groupLabel, v.namedInNotice === true ? "Yes" : v.namedInNotice === false ? "No" : report.privacyNoticeUrl ? "—" : "No notice", v.domains.join(", ")]), [26, 22, 14, 38])
+      : p("No third-party vendors detected."),
+    h2("Trackers on first load"),
     report.trackers.length
       ? table(["Company", "Type", "Requests", "Domains"], report.trackers.map((t) => [t.owner, t.groupLabel, String(t.requests), t.domains.join(", ")]), [26, 22, 12, 40])
       : p("No known trackers detected."),
     h1("Appendix B. Cookies set before any choice"),
     report.cookies.length
       ? table(
-          ["Name", "Domain", "Party", "Tracking", "Expires"],
-          report.cookies.slice(0, 150).map((c) => [c.name, c.domain, c.party, c.tracking ? `Yes${c.owner ? ` (${c.owner})` : ""}` : "No", String(c.expires).slice(0, 10)]),
+          ["Name", "Domain", "Party", "Tracking", "Lifetime"],
+          report.cookies.slice(0, 150).map((c) => [c.name, c.domain, c.party, c.tracking ? `Yes${c.owner ? ` (${c.owner})` : ""}` : "No", c.lifetimeDays == null ? "session" : `${c.lifetimeDays} days${c.lifetimeDays > 365 ? " (over 1 year)" : ""}`]),
           [26, 28, 10, 20, 16]
         )
       : p("No cookies were set."),
@@ -258,6 +283,7 @@ export function openDpdpPrintView(report) {
   <p class="meta">${esc(cat[f.category])} · ${esc(f.provision)}</p>
   <p>${esc(f.detail)}</p>
   ${f.recommendation ? `<p><b>What to do:</b> ${esc(f.recommendation)}</p>` : ""}
+  ${f.status === "fail" && f.fix ? `<div class="fixlabel">Exact fix</div><pre class="fix">${esc(f.fix)}</pre>` : ""}
   ${evidence(f)}
 </div>`;
   const rows = (items) => items.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("");
@@ -289,9 +315,11 @@ th, td { border: 1px solid #cbd5e1; padding: 4pt 6pt; text-align: left; vertical
 thead th, table.grid tr:first-child th { background: #1e293b; color: #fff; }
 .finding { border-left: 5px solid; background: #fff; padding: 6pt 10pt; margin: 8pt 0; page-break-inside: avoid; }
 .finding h4 { margin: 0; font-size: 10.5pt; } .meta { color: #64748b; font-size: 8.5pt; margin: 2pt 0; } .finding p { margin: 3pt 0; }
-.badge { display: inline-block; border-radius: 99px; padding: 0 7pt; font-size: 8pt; font-weight: 700; margin-left: 4pt; }
+.badge { display: inline-block; white-space: nowrap; border-radius: 99px; padding: 0 7pt; font-size: 8pt; font-weight: 700; margin-left: 4pt; }
 .badge.pass { background: #dcfce7; color: #15803d; }
 table.ev th { width: 28%; background: #f8fafc; color: #475569; font-weight: 600; } table.ev td { font-family: Consolas, monospace; font-size: 8pt; }
+pre.fix { background: #0f172a; color: #a7f3d0; border-radius: 6pt; padding: 7pt 9pt; font-size: 7.5pt; white-space: pre-wrap; word-break: break-all; margin: 3pt 0 6pt; }
+.fixlabel { font-weight: 700; font-size: 8.5pt; margin-top: 5pt; }
 .box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8pt; padding: 8pt 10pt; }
 .running { position: fixed; bottom: 0; left: 0; right: 0; font-size: 7.5pt; color: #94a3b8; text-align: center; }
 .toolbar { position: fixed; top: 8px; right: 8px; } @media print { .toolbar { display: none; } }
@@ -324,8 +352,11 @@ table.ev th { width: 28%; background: #f8fafc; color: #475569; font-weight: 600;
 <tr><th>Privacy notice</th><td>${esc(report.privacyNoticeUrl || "Not found")}</td></tr>
 <tr><th>Trackers on first load</th><td>${report.trackers.length}</td></tr>
 <tr><th>Cookies before any choice</th><td>${report.cookies.length} (${report.cookies.filter((c) => c.tracking).length} tracking)</td></tr>
-<tr><th>Highest penalty category involved</th><td>${report.penaltyExposure.highest ? esc(`${report.penaltyExposure.highest.label}, ${report.penaltyExposure.highest.max}`) : "None"}</td></tr>
+<tr><th>Penalty categories involved</th><td>${esc(report.penaltyExposure.table.filter((r) => r.gaps.length).map((r) => `${r.provision} (${r.max.toLowerCase()})`).join("; ") || "None")}</td></tr>
+<tr><th>Vendors receiving data</th><td>${report.vendors.length}</td></tr>
 </table>
+<h3>Penalty exposure by Schedule item</h3>
+<table><thead><tr><th>#</th><th>Type of breach</th><th>Maximum</th><th>This scan</th></tr></thead><tbody>${rows(report.penaltyExposure.table.map((r) => [r.item, `${esc(r.breach)} <span class="meta">(${esc(r.provision)})</span>`, esc(r.max), `<b style="color:${r.gaps.length ? "#be123c" : r.inputs.length ? "#6d28d9" : "#15803d"}">${esc(r.status)}</b>${r.gaps.length ? `<ul>${r.gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul>` : ""}`]))}</tbody></table>
 <p class="meta">${esc(report.penaltyExposure.note)}</p>
 <h3>Fix first</h3>
 ${report.priorities.length ? `<table><thead><tr><th>#</th><th>Gap</th><th>Severity</th><th>What to do</th></tr></thead><tbody>${rows(report.priorities.slice(0, 10).map((x) => [x.rank, esc(x.title), sevBadge(x.severity), esc(x.recommendation)]))}</tbody></table>` : "<p>No verified gaps.</p>"}
@@ -340,11 +371,13 @@ ${report.priorities.length ? `<table><thead><tr><th>#</th><th>Gap</th><th>Severi
 <table><thead><tr><th>Check</th><th>Area</th><th>Severity</th><th>Provision</th></tr></thead><tbody>${rows(passes.map((f) => [esc(f.title), esc(cat[f.category]), SEV[f.severity].label, esc(f.provision)]))}</tbody></table>
 ${notes.length ? `<h3>Notes</h3>${notes.map((n) => `<p><b>${esc(n.title)}:</b> ${esc(n.detail)}</p>`).join("")}` : ""}
 
-<h2>Appendix A. Trackers on first load</h2>
+<h2>Appendix A. Vendors receiving data</h2>
+${report.vendors.length ? `<table><thead><tr><th>Company</th><th>Type</th><th>Named in notice</th><th>Domains</th></tr></thead><tbody>${rows(report.vendors.map((v) => [esc(v.name), esc(v.groupLabel), v.namedInNotice === true ? "Yes" : v.namedInNotice === false ? '<b style="color:#be123c">No</b>' : report.privacyNoticeUrl ? "—" : "No notice", `<span class="mono">${esc(v.domains.join(", "))}</span>`]))}</tbody></table>` : "<p>No third-party vendors detected.</p>"}
+<h3>Trackers on first load</h3>
 ${report.trackers.length ? `<table><thead><tr><th>Company</th><th>Type</th><th>Requests</th><th>Domains</th></tr></thead><tbody>${rows(report.trackers.map((t) => [esc(t.owner), esc(t.groupLabel), t.requests, `<span class="mono">${esc(t.domains.join(", "))}</span>`]))}</tbody></table>` : "<p>No known trackers detected.</p>"}
 
 <h2>Appendix B. Cookies set before any choice</h2>
-${report.cookies.length ? `<table><thead><tr><th>Name</th><th>Domain</th><th>Party</th><th>Tracking</th><th>Expires</th></tr></thead><tbody>${rows(report.cookies.slice(0, 150).map((c) => [`<span class="mono">${esc(c.name)}</span>`, esc(c.domain), c.party, c.tracking ? `<b style="color:#be123c">Yes${c.owner ? ` (${esc(c.owner)})` : ""}</b>` : "No", esc(String(c.expires).slice(0, 10))]))}</tbody></table>` : "<p>No cookies were set.</p>"}
+${report.cookies.length ? `<table><thead><tr><th>Name</th><th>Domain</th><th>Party</th><th>Tracking</th><th>Lifetime</th></tr></thead><tbody>${rows(report.cookies.slice(0, 150).map((c) => [`<span class="mono">${esc(c.name)}</span>`, esc(c.domain), c.party, c.tracking ? `<b style="color:#be123c">Yes${c.owner ? ` (${esc(c.owner)})` : ""}</b>` : "No", c.lifetimeDays == null ? "session" : c.lifetimeDays > 365 ? `<b style="color:#be123c">${c.lifetimeDays} days</b>` : `${c.lifetimeDays} days`]))}</tbody></table>` : "<p>No cookies were set.</p>"}
 
 <h2>Appendix C. Method statement</h2>
 <div class="box"><p>${esc(report.method.summary)}</p><ol>${report.method.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol></div>
