@@ -7,9 +7,9 @@ import { sendJson, getRequestData, isSameOrigin, withinRateLimit } from "./_lib/
 import { runChecks, DPDP_COMMENCEMENT, DPDP_PENALTIES, DPDP_SOURCES } from "./_lib/dpdp-checks.js";
 
 const MAX_BYTES = 1_500_000;
-const TIMEOUT_MS = 8000;
+const TIMEOUT_MS = 60_000;
 const MAX_REDIRECTS = 4;
-const PAGE_SEARCH_BUDGET_MS = 22_000;
+const PAGE_SEARCH_BUDGET_MS = 120_000;
 const USER_AGENT = "PleadlawDPDPCheck/1.0 (+https://pleadlaw.vercel.app/dpdp-check)";
 
 // ---------- SSRF protection ----------
