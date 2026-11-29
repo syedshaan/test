@@ -36,7 +36,9 @@
       "maxDuration": 30
     },
     "api/dpdp-scan.js": {
-      "maxDuration": 300
+      "maxDuration": 300,
+      "memory": 2048,
+      "includeFiles": "api/_data/**"
     }
   }
 }
