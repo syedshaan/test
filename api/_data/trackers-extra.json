@@ -1,0 +1,373 @@
+{
+  "_comment": "Trackers missing from, or mis-categorised in, DuckDuckGo Tracker Radar. Entries here override Tracker Radar for the same domain. group: advertising | marketing | analytics | session_replay | social | functional Performance and error monitoring (New Relic, Sentry, Datadog, mPulse) is treated as functional.",
+  "trackers": {
+    "clarity.ms": {
+      "owner": "Microsoft Clarity",
+      "group": "session_replay"
+    },
+    "clevertap-prod.com": {
+      "owner": "CleverTap",
+      "group": "marketing"
+    },
+    "clevertap.com": {
+      "owner": "CleverTap",
+      "group": "marketing"
+    },
+    "wzrkt.com": {
+      "owner": "CleverTap",
+      "group": "marketing"
+    },
+    "moengage.com": {
+      "owner": "MoEngage",
+      "group": "marketing"
+    },
+    "moengage.io": {
+      "owner": "MoEngage",
+      "group": "marketing"
+    },
+    "webengage.com": {
+      "owner": "WebEngage",
+      "group": "marketing"
+    },
+    "webengage.co": {
+      "owner": "WebEngage",
+      "group": "marketing"
+    },
+    "netcoresmartech.com": {
+      "owner": "Netcore Cloud",
+      "group": "marketing"
+    },
+    "netcorecloud.net": {
+      "owner": "Netcore Cloud",
+      "group": "marketing"
+    },
+    "smartech.netcorecloud.net": {
+      "owner": "Netcore Cloud",
+      "group": "marketing"
+    },
+    "izooto.com": {
+      "owner": "iZooto",
+      "group": "marketing"
+    },
+    "wigzo.com": {
+      "owner": "Wigzo",
+      "group": "marketing"
+    },
+    "notifyvisitors.com": {
+      "owner": "NotifyVisitors",
+      "group": "marketing"
+    },
+    "lemnisk.co": {
+      "owner": "Lemnisk",
+      "group": "marketing"
+    },
+    "insider.com": {
+      "owner": "Insider",
+      "group": "marketing"
+    },
+    "useinsider.com": {
+      "owner": "Insider",
+      "group": "marketing"
+    },
+    "braze.com": {
+      "owner": "Braze",
+      "group": "marketing"
+    },
+    "onesignal.com": {
+      "owner": "OneSignal",
+      "group": "marketing"
+    },
+    "pushengage.com": {
+      "owner": "PushEngage",
+      "group": "marketing"
+    },
+    "hs-scripts.com": {
+      "owner": "HubSpot",
+      "group": "marketing"
+    },
+    "hs-analytics.net": {
+      "owner": "HubSpot",
+      "group": "analytics"
+    },
+    "hubspot.com": {
+      "owner": "HubSpot",
+      "group": "marketing"
+    },
+    "zohopublic.in": {
+      "owner": "Zoho",
+      "group": "marketing"
+    },
+    "salesiq.zoho.in": {
+      "owner": "Zoho SalesIQ",
+      "group": "functional"
+    },
+    "salesiq.zoho.com": {
+      "owner": "Zoho SalesIQ",
+      "group": "functional"
+    },
+    "branch.io": {
+      "owner": "Branch",
+      "group": "advertising"
+    },
+    "app.link": {
+      "owner": "Branch",
+      "group": "advertising"
+    },
+    "appsflyer.com": {
+      "owner": "AppsFlyer",
+      "group": "advertising"
+    },
+    "onelink.me": {
+      "owner": "AppsFlyer",
+      "group": "advertising"
+    },
+    "adjust.com": {
+      "owner": "Adjust",
+      "group": "advertising"
+    },
+    "inmobi.com": {
+      "owner": "InMobi",
+      "group": "advertising"
+    },
+    "vserv.com": {
+      "owner": "Vserv",
+      "group": "advertising"
+    },
+    "colombiaonline.com": {
+      "owner": "Colombia (Times Internet)",
+      "group": "advertising"
+    },
+    "colombia.com": {
+      "owner": "Colombia (Times Internet)",
+      "group": "advertising"
+    },
+    "affle.com": {
+      "owner": "Affle",
+      "group": "advertising"
+    },
+    "vizury.com": {
+      "owner": "Vizury",
+      "group": "advertising"
+    },
+    "tyroo.com": {
+      "owner": "Tyroo",
+      "group": "advertising"
+    },
+    "mgid.com": {
+      "owner": "MGID",
+      "group": "advertising"
+    },
+    "izooto.net": {
+      "owner": "iZooto",
+      "group": "marketing"
+    },
+    "webengage.net": {
+      "owner": "WebEngage",
+      "group": "marketing"
+    },
+    "mouseflow.com": {
+      "owner": "Mouseflow",
+      "group": "session_replay"
+    },
+    "smartlook.com": {
+      "owner": "Smartlook",
+      "group": "session_replay"
+    },
+    "smartlook.cloud": {
+      "owner": "Smartlook",
+      "group": "session_replay"
+    },
+    "logrocket.com": {
+      "owner": "LogRocket",
+      "group": "session_replay"
+    },
+    "lr-ingest.io": {
+      "owner": "LogRocket",
+      "group": "session_replay"
+    },
+    "fullstory.com": {
+      "owner": "FullStory",
+      "group": "session_replay"
+    },
+    "hotjar.com": {
+      "owner": "Hotjar",
+      "group": "session_replay"
+    },
+    "hotjar.io": {
+      "owner": "Hotjar",
+      "group": "session_replay"
+    },
+    "contentsquare.net": {
+      "owner": "Contentsquare",
+      "group": "session_replay"
+    },
+    "luckyorange.com": {
+      "owner": "Lucky Orange",
+      "group": "session_replay"
+    },
+    "inspectlet.com": {
+      "owner": "Inspectlet",
+      "group": "session_replay"
+    },
+    "mixpanel.com": {
+      "owner": "Mixpanel",
+      "group": "analytics"
+    },
+    "mxpnl.com": {
+      "owner": "Mixpanel",
+      "group": "analytics"
+    },
+    "amplitude.com": {
+      "owner": "Amplitude",
+      "group": "analytics"
+    },
+    "heapanalytics.com": {
+      "owner": "Heap",
+      "group": "analytics"
+    },
+    "heap-api.com": {
+      "owner": "Heap",
+      "group": "analytics"
+    },
+    "segment.com": {
+      "owner": "Segment",
+      "group": "analytics"
+    },
+    "segment.io": {
+      "owner": "Segment",
+      "group": "analytics"
+    },
+    "posthog.com": {
+      "owner": "PostHog",
+      "group": "analytics"
+    },
+    "plausible.io": {
+      "owner": "Plausible",
+      "group": "analytics"
+    },
+    "matomo.cloud": {
+      "owner": "Matomo",
+      "group": "analytics"
+    },
+    "webengage.io": {
+      "owner": "WebEngage",
+      "group": "marketing"
+    },
+    "razorpay.com": {
+      "owner": "Razorpay",
+      "group": "functional"
+    },
+    "paytm.com": {
+      "owner": "Paytm",
+      "group": "functional"
+    },
+    "payu.in": {
+      "owner": "PayU",
+      "group": "functional"
+    },
+    "cashfree.com": {
+      "owner": "Cashfree",
+      "group": "functional"
+    },
+    "phonepe.com": {
+      "owner": "PhonePe",
+      "group": "functional"
+    },
+    "juspay.in": {
+      "owner": "Juspay",
+      "group": "functional"
+    },
+    "freshchat.com": {
+      "owner": "Freshworks",
+      "group": "functional"
+    },
+    "freshworks.com": {
+      "owner": "Freshworks",
+      "group": "functional"
+    },
+    "haptik.ai": {
+      "owner": "Haptik",
+      "group": "functional"
+    },
+    "yellow.ai": {
+      "owner": "Yellow.ai",
+      "group": "functional"
+    },
+    "gupshup.io": {
+      "owner": "Gupshup",
+      "group": "functional"
+    },
+    "interakt.shop": {
+      "owner": "Interakt",
+      "group": "marketing"
+    },
+    "wati.io": {
+      "owner": "WATI",
+      "group": "marketing"
+    },
+    "tawk.to": {
+      "owner": "tawk.to",
+      "group": "functional"
+    },
+    "intercom.io": {
+      "owner": "Intercom",
+      "group": "functional"
+    },
+    "intercomcdn.com": {
+      "owner": "Intercom",
+      "group": "functional"
+    },
+    "nr-data.net": {
+      "owner": "New Relic",
+      "group": "functional"
+    },
+    "newrelic.com": {
+      "owner": "New Relic",
+      "group": "functional"
+    },
+    "js-agent.newrelic.com": {
+      "owner": "New Relic",
+      "group": "functional"
+    },
+    "sentry.io": {
+      "owner": "Sentry",
+      "group": "functional"
+    },
+    "sentry-cdn.com": {
+      "owner": "Sentry",
+      "group": "functional"
+    },
+    "ingest.sentry.io": {
+      "owner": "Sentry",
+      "group": "functional"
+    },
+    "browser-intake-datadoghq.com": {
+      "owner": "Datadog",
+      "group": "functional"
+    },
+    "datadoghq-browser-agent.com": {
+      "owner": "Datadog",
+      "group": "functional"
+    },
+    "go-mpulse.net": {
+      "owner": "Akamai mPulse",
+      "group": "functional"
+    },
+    "akamaihd.net": {
+      "owner": "Akamai",
+      "group": "functional"
+    },
+    "bugsnag.com": {
+      "owner": "Bugsnag",
+      "group": "functional"
+    },
+    "google-analytics.com": {
+      "owner": "Google Analytics",
+      "group": "analytics"
+    },
+    "analytics.google.com": {
+      "owner": "Google Analytics",
+      "group": "analytics"
+    }
+  }
+}
