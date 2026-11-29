@@ -36,7 +36,7 @@
       "maxDuration": 30
     },
     "api/dpdp-scan.js": {
-      "maxDuration": 60
+      "maxDuration": 300
     }
   }
 }
