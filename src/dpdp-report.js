@@ -78,6 +78,15 @@ function summaryModel(report) {
 
 const RATING_COLOR = { Good: "15803D", "Needs work": "D97706", "At risk": "BE123C", "To confirm": "6D28D9" };
 
+// Limits that keep the full report readable; the online results keep everything.
+const EVIDENCE_ROWS = 5;
+const MAX_URL_ROWS = 30;
+const clip = (v, n = 240) => (String(v).length > n ? `${String(v).slice(0, n)}…` : String(v));
+// Cookies worth listing one by one: tracking, third-party or kept over a year.
+const notableCookies = (r) => r.cookies.filter((c) => c.tracking || c.party === "third" || c.lifetimeDays > 365);
+const keyUrls = (r) =>
+  [...r.pagesChecked.filter((x) => x.accepted?.length), ...r.pagesChecked.filter((x) => !x.accepted?.length)].slice(0, MAX_URL_ROWS);
+
 // ---------- Word ----------
 
 export async function downloadDpdpDocx(report) {
@@ -89,15 +98,15 @@ export async function downloadDpdpDocx(report) {
   const { cat, fails, passes, inputs, notes } = sections(report);
   const font = "Calibri";
   const run = (text, o = {}) => new TextRun({ text: String(text ?? ""), font, size: 20, ...o });
-  const p = (text, o = {}, po = {}) => new Paragraph({ spacing: { after: 100 }, ...po, children: [run(text, o)] });
-  const h1 = (text) => new Paragraph({ heading: HeadingLevel.HEADING_1, spacing: { before: 300, after: 140 }, children: [run(text, { bold: true, size: 32, color: BRAND })] });
+  const p = (text, o = {}, po = {}) => new Paragraph({ spacing: { after: 60 }, ...po, children: [run(text, o)] });
+  const h1 = (text) => new Paragraph({ heading: HeadingLevel.HEADING_1, spacing: { before: 240, after: 120 }, children: [run(text, { bold: true, size: 32, color: BRAND })] });
   const h2 = (text) => new Paragraph({ heading: HeadingLevel.HEADING_2, spacing: { before: 220, after: 100 }, children: [run(text, { bold: true, size: 24, color: "0F172A" })] });
   const none = { style: BorderStyle.NONE, size: 0, color: "FFFFFF" };
   const thin = { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" };
   const cell = (content, o = {}) =>
     new TableCell({
       shading: o.fill ? { type: ShadingType.CLEAR, color: "auto", fill: o.fill } : undefined,
-      margins: { top: 80, bottom: 80, left: 120, right: 120 },
+      margins: { top: 50, bottom: 50, left: 100, right: 100 },
       width: o.width ? { size: o.width, type: WidthType.PERCENTAGE } : undefined,
       borders: o.borders || { top: thin, bottom: thin, left: thin, right: thin },
       children: (Array.isArray(content) ? content : [content]).map((c) => (typeof c === "string" ? p(c, o.text || {}, { spacing: { after: 0 } }) : c)),
@@ -115,7 +124,7 @@ export async function downloadDpdpDocx(report) {
   const findingBlock = (f) => {
     const out = [
       new Paragraph({
-        spacing: { before: 160, after: 60 },
+        spacing: { before: 200, after: 40 },
         border: { left: { style: BorderStyle.SINGLE, size: 24, color: f.status === "fail" ? SEV[f.severity].color : "15803D", space: 8 } },
         children: [run(f.title, { bold: true, size: 22 }), run(f.status === "fail" ? `   ${SEV[f.severity].label}` : "   Passed", { bold: true, size: 18, color: f.status === "fail" ? SEV[f.severity].color : "15803D" })],
       }),
@@ -128,24 +137,26 @@ export async function downloadDpdpDocx(report) {
       out.push(
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
-          rows: [new TableRow({ children: [cell(f.fix.split("\n").map((line) => p(line || " ", { font: "Consolas", size: 16, color: "E2E8F0" }, { spacing: { after: 0 } })), { fill: "0F172A", borders: { top: none, bottom: none, left: none, right: none } })] })],
+          rows: [new TableRow({ children: [cell(f.fix.split("\n").map((line) => p(line || " ", { font: "Consolas", size: 15, color: "E2E8F0" }, { spacing: { after: 0 } })), { fill: "0F172A", borders: { top: none, bottom: none, left: none, right: none } })] })],
         })
       );
     }
     if (f.evidence?.length) {
+      const shown = f.evidence.slice(0, EVIDENCE_ROWS);
       out.push(
         new Table({
           width: { size: 100, type: WidthType.PERCENTAGE },
-          rows: f.evidence.slice(0, 12).map((e) =>
+          rows: shown.map((e) =>
             new TableRow({
               children: [
-                cell(e.label, { width: 28, fill: "F8FAFC", text: { size: 16, bold: true, color: "475569" } }),
-                cell(String(e.value).slice(0, 500), { width: 72, text: { size: 16, font: "Consolas" } }),
+                cell(e.label, { width: 28, fill: "F8FAFC", text: { size: 15, bold: true, color: "475569" } }),
+                cell(clip(e.value), { width: 72, text: { size: 15, font: "Consolas" } }),
               ],
             })
           ),
         })
       );
+      if (f.evidence.length > shown.length) out.push(p(`+ ${f.evidence.length - shown.length} more evidence item(s) in the online report.`, { size: 15, italics: true, color: "64748B" }, { spacing: { before: 40, after: 0 } }));
     }
     return out;
   };
@@ -185,22 +196,24 @@ export async function downloadDpdpDocx(report) {
   ]);
   const sm = summaryModel(report);
   const partA = [
-    h1("At a glance"),
+    h1("Executive summary"),
     p(
       `We scanned ${report.url} on ${fmtDate(report.scannedAt)} against the Digital Personal Data Protection Act, 2023 and the DPDP Rules, 2025. ` +
-        `The overall risk is ${report.risk.toLowerCase()}: ${report.counts.fail} gap(s) were found (${report.counts.critical} critical, ${report.counts.high} high), ` +
+        `The overall risk is ${report.risk.toLowerCase()}: ${report.counts.fail} gap(s) were found (${report.counts.critical} critical, ${report.counts.high} high, ${report.counts.medium} medium, ${report.counts.low} low), ` +
         `${report.counts.pass} checks passed, and ${report.counts.input} obligations need to be confirmed internally. ` +
         `Most duties apply from 13 May 2027, ${report.daysToDeadline} days from the scan.`
     ),
     table(
-      ["What we looked at", "What we found"],
+      ["Measure", "Result"],
       [
+        ["Overall risk", cell(report.risk, { text: { bold: true, color: RISK_COLOR[report.risk] } })],
+        ["Compliance score", `${report.score}/100. ${report.scoreFormula.text}`],
         ["Privacy notice", `${noticeLabel(report)}${report.privacyNoticeUrl ? ` (${report.privacyNoticeUrl})` : ""}`],
         ["Tracking before consent", report.findings.find((f) => f.id === "tracking-before-consent")?.status === "fail" ? `Yes: ${sm.dataVendors.map((v) => v.name).join(", ") || "tracking cookies or storage"} received data before any click` : "None detected"],
         ["Consent banner", report.findings.find((f) => f.id === "consent-banner")?.detail || "Not assessed"],
         ["Vendors receiving data", `${report.vendors.length} companies (${sm.dataVendors.length} for advertising, analytics, marketing or recording)`],
         ["Cookies before any choice", `${report.cookies.length} (${report.cookies.filter((c) => c.tracking).length} tracking, ${report.cookies.filter((c) => c.lifetimeDays > 365).length} kept over a year)`],
-        ["Compliance score", `${report.score}/100 (verified checks only; ${report.counts.input} items needing your input are not scored)`],
+        ["Penalty categories involved", sm.penaltiesInvolved.map((r) => `${r.provision} (${r.max.toLowerCase()})`).join("; ") || "None"],
       ],
       [30, 70]
     ),
@@ -246,33 +259,14 @@ export async function downloadDpdpDocx(report) {
     new Paragraph({ spacing: { after: 160 }, children: [run("PART B · FULL REPORT (FINAL OUTPUT)", { bold: true, size: 20, color: "FFFFFF", shading: { type: ShadingType.CLEAR, color: "auto", fill: "0F172A" } })] }),
     new Paragraph({ spacing: { after: 120 }, children: [run("Detailed findings, exact fixes and evidence", { bold: true, size: 44, color: "0F172A" })] }),
     p(`${report.url} · Report ID ${report.reportId}`, { color: "475569" }),
-    p("Contents: 1. Executive summary · 2. Gaps found, with exact fixes and evidence · 3. Needs your input · 4. Checks passed · Appendices A–D (vendors and trackers, cookies, method statement, timeline and penalties).", { color: "475569" }, { spacing: { before: 200 } }),
+    p("Contents: 1. Priorities and penalty exposure · 2. Gaps found, with exact fixes and evidence · 3. Needs your input · 4. Checks passed · Appendices A–D (vendors and trackers, cookies, method statement, timeline and penalties).", { color: "475569" }, { spacing: { before: 200 } }),
     new Paragraph({ children: [new PageBreak()] }),
   ];
 
+  // Part B opens with the full priority list and penalty table; the executive summary
+  // itself is in Part A.
   const summary = [
-    h1("1. Executive summary"),
-    p(
-      `The scan found ${report.counts.fail} verified gap(s): ${report.counts.critical} critical, ${report.counts.high} high, ${report.counts.medium} medium and ${report.counts.low} low. ` +
-        `${report.counts.pass} checks passed. ${report.counts.input} obligations cannot be verified from outside and need your input.`
-    ),
-    table(
-      ["Measure", "Result"],
-      [
-        ["Overall risk", cell(report.risk, { text: { bold: true, color: RISK_COLOR[report.risk] } })],
-        ["Compliance score", `${report.score}/100`],
-        ["Score calculation", report.scoreFormula.text],
-        ["Privacy notice", `${noticeLabel(report)}${report.privacyNoticeUrl ? ` (${report.privacyNoticeUrl})` : ""}`],
-        ["Trackers on first load", `${report.trackers.length} compan${report.trackers.length === 1 ? "y" : "ies"}`],
-        ["Cookies before any choice", `${report.cookies.length} (${report.cookies.filter((c) => c.tracking).length} tracking)`],
-        ["Penalty categories involved", report.penaltyExposure.table.filter((r) => r.gaps.length).map((r) => `${r.provision} (${r.max.toLowerCase()})`).join("; ") || "None"],
-        ["Vendors receiving data", `${report.vendors.length} (${report.vendors.filter((v) => !["functional", "unclassified"].includes(v.group)).length} advertising, analytics, marketing or recording)`],
-      ],
-      [32, 68]
-    ),
-    h2("Penalty exposure by Schedule item"),
-    table(["#", "Type of breach", "Maximum", "This scan"], penaltyRows, [5, 43, 18, 34]),
-    p(report.penaltyExposure.note, { size: 16, italics: true, color: "64748B" }, { spacing: { before: 80 } }),
+    h1("1. Priorities and penalty exposure"),
     h2("Fix first"),
     report.priorities.length
       ? table(
@@ -281,6 +275,9 @@ export async function downloadDpdpDocx(report) {
           [6, 30, 12, 52]
         )
       : p("No verified gaps."),
+    h2("Penalty exposure by Schedule item"),
+    table(["#", "Type of breach", "Maximum", "This scan"], penaltyRows, [5, 43, 18, 34]),
+    p(report.penaltyExposure.note, { size: 16, italics: true, color: "64748B" }, { spacing: { before: 80 } }),
   ];
 
   const gapSection = [h1("2. Gaps found")];
@@ -315,10 +312,13 @@ export async function downloadDpdpDocx(report) {
     report.cookies.length
       ? table(
           ["Name", "Domain", "Party", "Tracking", "Lifetime"],
-          report.cookies.slice(0, 150).map((c) => [c.name, c.domain, c.party, c.tracking ? `Yes${c.owner ? ` (${c.owner})` : ""}` : "No", c.lifetimeDays == null ? "session" : `${c.lifetimeDays} days${c.lifetimeDays > 365 ? " (over 1 year)" : ""}`]),
+          notableCookies(report).slice(0, 80).map((c) => [c.name, c.domain, c.party, c.tracking ? `Yes${c.owner ? ` (${c.owner})` : ""}` : "No", c.lifetimeDays == null ? "session" : `${c.lifetimeDays} days${c.lifetimeDays > 365 ? " (over 1 year)" : ""}`]),
           [26, 28, 10, 20, 16]
         )
       : p("No cookies were set."),
+    ...(report.cookies.length > notableCookies(report).length
+      ? [p(`${report.cookies.length - notableCookies(report).length} other first-party, non-tracking cookie(s) kept for a year or less are not listed.`, { size: 16, italics: true, color: "64748B" })]
+      : []),
     h1("Appendix C. Method statement"),
     p(report.method.summary),
     ...report.method.steps.map((s, i) => p(`${i + 1}. ${s}`)),
@@ -328,7 +328,8 @@ export async function downloadDpdpDocx(report) {
     ...report.method.limits.map((s) => p(`• ${s}`)),
     p(`${report.method.trackerData} Tracker data date: ${String(report.method.trackerDataDate).slice(0, 10)}.`, { size: 16, color: "64748B" }),
     h2("URLs checked"),
-    table(["Status", "URL", "Found via / result"], report.pagesChecked.map((x) => [String(x.status || "error"), x.url, [x.source, x.accepted?.length ? `accepted: ${x.accepted.join(", ")}` : "", x.result].filter(Boolean).join(" · ")]), [10, 60, 30]),
+    table(["Status", "URL", "Found via / result"], keyUrls(report).map((x) => [String(x.status || "error"), clip(x.url, 120), [x.source, x.accepted?.length ? `accepted: ${x.accepted.join(", ")}` : "", x.result].filter(Boolean).join(" · ")]), [10, 60, 30]),
+    ...(report.pagesChecked.length > MAX_URL_ROWS ? [p(`${report.pagesChecked.length - MAX_URL_ROWS} more URL(s) were checked.`, { size: 16, italics: true, color: "64748B" })] : []),
     h1("Appendix D. Timeline and penalties"),
     table(["Date", "What applies"], report.commencement.map((c) => [c.date, c.label]), [18, 82]),
     p(""),
@@ -381,7 +382,7 @@ export function openDpdpPrintView(report) {
   const sevBadge = (s) => `<span class="badge" style="background:#${SEV[s].tint};color:#${SEV[s].color}">${SEV[s].label}</span>`;
   const evidence = (f) =>
     f.evidence?.length
-      ? `<table class="ev">${f.evidence.slice(0, 12).map((e) => `<tr><th>${esc(e.label)}</th><td>${esc(String(e.value).slice(0, 500))}</td></tr>`).join("")}</table>`
+      ? `<table class="ev">${f.evidence.slice(0, EVIDENCE_ROWS).map((e) => `<tr><th>${esc(e.label)}</th><td>${esc(clip(e.value))}</td></tr>`).join("")}</table>${f.evidence.length > EVIDENCE_ROWS ? `<p class="meta">+ ${f.evidence.length - EVIDENCE_ROWS} more evidence item(s) in the online report.</p>` : ""}`
       : "";
   const finding = (f) => `<div class="finding" style="border-color:#${f.status === "fail" ? SEV[f.severity].color : "15803D"}">
   <h4>${esc(f.title)} ${f.status === "fail" ? sevBadge(f.severity) : '<span class="badge pass">Passed</span>'}</h4>
@@ -435,10 +436,20 @@ pre.fix { background: #0f172a; color: #a7f3d0; border-radius: 6pt; padding: 7pt 
 .divider { min-height: 250mm; display: flex; flex-direction: column; justify-content: center; page-break-after: always; }
 .divider h1 { font-size: 28pt; margin: 6pt 0; } .divider .sub { color: #475569; font-size: 11pt; }
 .cta { background: #${BRAND}; color: #fff; border-radius: 8pt; padding: 10pt 12pt; margin: 10pt 0; font-size: 10.5pt; }
-.toolbar { position: fixed; top: 8px; right: 8px; } @media print { .toolbar { display: none; } }
+.toolbar { position: fixed; top: 8px; right: 8px; z-index: 5; } @media print { .toolbar { display: none; } }
+/* On screen the report is shown as centred A4 pages; when printing, @page margins apply. */
+@media screen {
+  html { background: #e2e8f0; }
+  .doc { width: 210mm; max-width: 100%; margin: 24px auto; background: #fff; padding: 16mm 14mm 18mm; box-shadow: 0 4px 24px rgba(15, 23, 42, .15); }
+  .cover, .divider { min-height: 240mm; }
+  .cover, .partA, .divider { border-bottom: 1px dashed #cbd5e1; margin-bottom: 14mm; padding-bottom: 10mm; }
+  .running { display: none; }
+}
+@media print { .doc { width: auto; margin: 0; padding: 0; } }
 </style></head><body>
 <div class="toolbar"><button onclick="window.print()">Print / Save as PDF</button></div>
 <div class="running">Pleadlaw · DPDP Readiness Report · ${esc(report.reportId)} · ${esc(report.url)}</div>
+<main class="doc">
 
 <section class="cover">
   <div class="brand">PLEADLAW</div>
@@ -458,15 +469,17 @@ pre.fix { background: #0f172a; color: #a7f3d0; border-radius: 6pt; padding: 7pt 
 </section>
 
 <section class="partA">
-<h2>At a glance</h2>
-<p>We scanned ${esc(report.url)} on ${esc(fmtDate(report.scannedAt))} against the Digital Personal Data Protection Act, 2023 and the DPDP Rules, 2025. The overall risk is <b style="color:#${RISK_COLOR[report.risk]}">${esc(report.risk.toLowerCase())}</b>: ${report.counts.fail} gap(s) were found (${report.counts.critical} critical, ${report.counts.high} high), ${report.counts.pass} checks passed, and ${report.counts.input} obligations need to be confirmed internally. Most duties apply from 13 May 2027, ${report.daysToDeadline} days from the scan.</p>
+<h2>Executive summary</h2>
+<p>We scanned ${esc(report.url)} on ${esc(fmtDate(report.scannedAt))} against the Digital Personal Data Protection Act, 2023 and the DPDP Rules, 2025. The overall risk is <b style="color:#${RISK_COLOR[report.risk]}">${esc(report.risk.toLowerCase())}</b>: ${report.counts.fail} gap(s) were found (${report.counts.critical} critical, ${report.counts.high} high, ${report.counts.medium} medium, ${report.counts.low} low), ${report.counts.pass} checks passed, and ${report.counts.input} obligations need to be confirmed internally. Most duties apply from 13 May 2027, ${report.daysToDeadline} days from the scan.</p>
 <table>
-<tr><th style="width:30%">Privacy notice</th><td>${esc(`${noticeLabel(report)}${report.privacyNoticeUrl ? ` (${report.privacyNoticeUrl})` : ""}`)}</td></tr>
+<tr><th style="width:30%">Overall risk</th><td><b style="color:#${RISK_COLOR[report.risk]}">${esc(report.risk)}</b></td></tr>
+<tr><th>Compliance score</th><td>${report.score}/100. ${esc(report.scoreFormula.text)}</td></tr>
+<tr><th>Privacy notice</th><td>${esc(`${noticeLabel(report)}${report.privacyNoticeUrl ? ` (${report.privacyNoticeUrl})` : ""}`)}</td></tr>
 <tr><th>Tracking before consent</th><td>${esc(report.findings.find((f) => f.id === "tracking-before-consent")?.status === "fail" ? `Yes: ${sm.dataVendors.map((v) => v.name).join(", ") || "tracking cookies or storage"} received data before any click` : "None detected")}</td></tr>
 <tr><th>Consent banner</th><td>${esc(report.findings.find((f) => f.id === "consent-banner")?.detail || "Not assessed")}</td></tr>
 <tr><th>Vendors receiving data</th><td>${report.vendors.length} companies (${sm.dataVendors.length} for advertising, analytics, marketing or recording)</td></tr>
 <tr><th>Cookies before any choice</th><td>${report.cookies.length} (${report.cookies.filter((c) => c.tracking).length} tracking, ${report.cookies.filter((c) => c.lifetimeDays > 365).length} kept over a year)</td></tr>
-<tr><th>Compliance score</th><td>${report.score}/100 (verified checks only; ${report.counts.input} items needing your input are not scored)</td></tr>
+<tr><th>Penalty categories involved</th><td>${esc(sm.penaltiesInvolved.map((r) => `${r.provision} (${r.max.toLowerCase()})`).join("; ") || "None")}</td></tr>
 </table>
 <h3>Scorecard by area</h3>
 <table><thead><tr><th>Area</th><th>Passed</th><th>Gaps</th><th>To confirm</th><th>Rating</th></tr></thead><tbody>${rows(sm.areas.map((a) => [esc(a.label), a.passed, a.failed, a.inputs, `<b style="color:#${RATING_COLOR[a.rating]}">${esc(a.rating)}</b>`]))}</tbody></table>
@@ -487,25 +500,14 @@ ${sm.penaltiesInvolved.length ? `<table><thead><tr><th>Type of breach</th><th>Ma
   <div class="partlabel dark">PART B · FULL REPORT (FINAL OUTPUT)</div>
   <h1>Detailed findings, exact fixes and evidence</h1>
   <div class="sub">${esc(report.url)} · Report ID <span class="mono">${esc(report.reportId)}</span></div>
-  <p class="sub" style="margin-top:14pt">Contents: 1. Executive summary · 2. Gaps found, with exact fixes and evidence · 3. Needs your input · 4. Checks passed · Appendices A–D (vendors and trackers, cookies, method statement, timeline and penalties).</p>
+  <p class="sub" style="margin-top:14pt">Contents: 1. Priorities and penalty exposure · 2. Gaps found, with exact fixes and evidence · 3. Needs your input · 4. Checks passed · Appendices A–D (vendors and trackers, cookies, method statement, timeline and penalties).</p>
 </section>
-<h2>1. Executive summary</h2>
-<p>The scan found <b>${report.counts.fail}</b> verified gap(s): ${report.counts.critical} critical, ${report.counts.high} high, ${report.counts.medium} medium and ${report.counts.low} low. ${report.counts.pass} checks passed. ${report.counts.input} obligations need your input.</p>
-<table>
-<tr><th style="width:32%">Overall risk</th><td><b style="color:#${RISK_COLOR[report.risk]}">${esc(report.risk)}</b></td></tr>
-<tr><th>Compliance score</th><td>${report.score}/100</td></tr>
-<tr><th>Score calculation</th><td>${esc(report.scoreFormula.text)}</td></tr>
-<tr><th>Privacy notice</th><td>${esc(`${noticeLabel(report)}${report.privacyNoticeUrl ? ` (${report.privacyNoticeUrl})` : ""}`)}</td></tr>
-<tr><th>Trackers on first load</th><td>${report.trackers.length}</td></tr>
-<tr><th>Cookies before any choice</th><td>${report.cookies.length} (${report.cookies.filter((c) => c.tracking).length} tracking)</td></tr>
-<tr><th>Penalty categories involved</th><td>${esc(report.penaltyExposure.table.filter((r) => r.gaps.length).map((r) => `${r.provision} (${r.max.toLowerCase()})`).join("; ") || "None")}</td></tr>
-<tr><th>Vendors receiving data</th><td>${report.vendors.length}</td></tr>
-</table>
+<h2>1. Priorities and penalty exposure</h2>
+<h3>Fix first</h3>
+${report.priorities.length ? `<table><thead><tr><th>#</th><th>Gap</th><th>Severity</th><th>What to do</th></tr></thead><tbody>${rows(report.priorities.slice(0, 10).map((x) => [x.rank, esc(x.title), sevBadge(x.severity), esc(x.recommendation)]))}</tbody></table>` : "<p>No verified gaps.</p>"}
 <h3>Penalty exposure by Schedule item</h3>
 <table><thead><tr><th>#</th><th>Type of breach</th><th>Maximum</th><th>This scan</th></tr></thead><tbody>${rows(report.penaltyExposure.table.map((r) => [r.item, `${esc(r.breach)} <span class="meta">(${esc(r.provision)})</span>`, esc(r.max), `<b style="color:${r.gaps.length ? "#be123c" : r.inputs.length ? "#6d28d9" : "#15803d"}">${esc(r.status)}</b>${r.gaps.length ? `<ul>${r.gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul>` : ""}`]))}</tbody></table>
 <p class="meta">${esc(report.penaltyExposure.note)}</p>
-<h3>Fix first</h3>
-${report.priorities.length ? `<table><thead><tr><th>#</th><th>Gap</th><th>Severity</th><th>What to do</th></tr></thead><tbody>${rows(report.priorities.slice(0, 10).map((x) => [x.rank, esc(x.title), sevBadge(x.severity), esc(x.recommendation)]))}</tbody></table>` : "<p>No verified gaps.</p>"}
 
 <h2>2. Gaps found</h2>${gaps || "<p>No verified gaps were found.</p>"}
 
@@ -523,7 +525,8 @@ ${report.vendors.length ? `<table><thead><tr><th>Company</th><th>Type</th><th>Na
 ${report.trackers.length ? `<table><thead><tr><th>Company</th><th>Type</th><th>Requests</th><th>Domains</th></tr></thead><tbody>${rows(report.trackers.map((t) => [esc(t.owner), esc(t.groupLabel), t.requests, `<span class="mono">${esc(t.domains.join(", "))}</span>`]))}</tbody></table>` : "<p>No known trackers detected.</p>"}
 
 <h2>Appendix B. Cookies set before any choice</h2>
-${report.cookies.length ? `<table><thead><tr><th>Name</th><th>Domain</th><th>Party</th><th>Tracking</th><th>Lifetime</th></tr></thead><tbody>${rows(report.cookies.slice(0, 150).map((c) => [`<span class="mono">${esc(c.name)}</span>`, esc(c.domain), c.party, c.tracking ? `<b style="color:#be123c">Yes${c.owner ? ` (${esc(c.owner)})` : ""}</b>` : "No", c.lifetimeDays == null ? "session" : c.lifetimeDays > 365 ? `<b style="color:#be123c">${c.lifetimeDays} days</b>` : `${c.lifetimeDays} days`]))}</tbody></table>` : "<p>No cookies were set.</p>"}
+${report.cookies.length ? `<table><thead><tr><th>Name</th><th>Domain</th><th>Party</th><th>Tracking</th><th>Lifetime</th></tr></thead><tbody>${rows(notableCookies(report).slice(0, 80).map((c) => [`<span class="mono">${esc(c.name)}</span>`, esc(c.domain), c.party, c.tracking ? `<b style="color:#be123c">Yes${c.owner ? ` (${esc(c.owner)})` : ""}</b>` : "No", c.lifetimeDays == null ? "session" : c.lifetimeDays > 365 ? `<b style="color:#be123c">${c.lifetimeDays} days</b>` : `${c.lifetimeDays} days`]))}</tbody></table>` : "<p>No cookies were set.</p>"}
+${report.cookies.length > notableCookies(report).length ? `<p class="meta">${report.cookies.length - notableCookies(report).length} other first-party, non-tracking cookie(s) kept for a year or less are not listed.</p>` : ""}
 
 <h2>Appendix C. Method statement</h2>
 <div class="box"><p>${esc(report.method.summary)}</p><ol>${report.method.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol></div>
@@ -531,13 +534,15 @@ ${report.cookies.length ? `<table><thead><tr><th>Name</th><th>Domain</th><th>Par
 <h3>Limits</h3><ul>${report.method.limits.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>
 <p class="meta">${esc(report.method.trackerData)} Tracker data date: ${esc(String(report.method.trackerDataDate).slice(0, 10))}.</p>
 <h3>URLs checked</h3>
-<table><thead><tr><th>Status</th><th>URL</th><th>Found via / result</th></tr></thead><tbody>${rows(report.pagesChecked.map((x) => [x.status || "error", `<span class="mono">${esc(x.url)}</span>`, esc([x.source, x.accepted?.length ? `accepted: ${x.accepted.join(", ")}` : "", x.result].filter(Boolean).join(" · "))]))}</tbody></table>
+<table><thead><tr><th>Status</th><th>URL</th><th>Found via / result</th></tr></thead><tbody>${rows(keyUrls(report).map((x) => [x.status || "error", `<span class="mono">${esc(clip(x.url, 120))}</span>`, esc([x.source, x.accepted?.length ? `accepted: ${x.accepted.join(", ")}` : "", x.result].filter(Boolean).join(" · "))]))}</tbody></table>
+${report.pagesChecked.length > MAX_URL_ROWS ? `<p class="meta">${report.pagesChecked.length - MAX_URL_ROWS} more URL(s) were checked.</p>` : ""}
 
 <h2>Appendix D. Timeline and penalties</h2>
 <table><thead><tr><th>Date</th><th>What applies</th></tr></thead><tbody>${rows(report.commencement.map((c) => [esc(c.date), esc(c.label)]))}</tbody></table>
 <table><thead><tr><th>Breach</th><th>Maximum penalty</th></tr></thead><tbody>${rows(report.penalties.map((x) => [esc(x.breach), esc(x.max)]))}</tbody></table>
 <h3>Sources</h3>${report.sources.map((s) => `<p class="meta">${esc(s.label)}: ${esc(s.url)}</p>`).join("")}
 <p class="disclaimer">${esc(DISCLAIMER)}</p>
+</main>
 </body></html>`;
 
   const win = window.open("", "_blank");
