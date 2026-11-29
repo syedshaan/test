@@ -11,6 +11,15 @@ const trackerDb = createRequire(import.meta.url)("./_data/trackers.json");
 // Total time for one scan. Kept below the function's maxDuration in vercel.json.
 const TOTAL_BUDGET_MS = Number(process.env.DPDP_TOTAL_BUDGET_MS) || 240_000;
 
+const LEGAL_LINK = /privacy|cookie|terms|conditions|grievance|contact|sign ?up|register|log ?in|sign ?in|data (request|rights)|policies|legal/i;
+
+// Hrefs of links whose text names a legal, contact or account page.
+function legalLinks(html) {
+  return [...String(html || "").matchAll(/<a\b[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi)]
+    .filter((m) => LEGAL_LINK.test(htmlToText(m[2])))
+    .map((m) => m[1].replace(/&amp;/g, "&"));
+}
+
 function reportId(url, at) {
   const hash = crypto.createHash("sha256").update(`${url}|${at.toISOString()}`).digest("hex").slice(0, 6).toUpperCase();
   return `PL-DPDP-${at.toISOString().slice(0, 10).replace(/-/g, "")}-${hash}`;
@@ -96,16 +105,22 @@ export default async function handler(req, res) {
 
   const finalUrl = new URL(plain.finalUrl);
   const browser = await openBrowser();
-  let capture = null;
   let browserError = "";
   try {
-    if (browser) {
-      try {
-        capture = await browser.captureHome(plain.finalUrl);
-      } catch (error) {
-        browserError = error instanceof Error ? error.message.slice(0, 160) : "unknown";
-      }
-    }
+    // The browser capture, the crawl and the side checks run at the same time.
+    // The crawl starts from the server HTML when it has enough links; sites built in
+    // JavaScript are crawled from the rendered page once the capture finishes.
+    const serverHome = { url: plain.finalUrl, html: plain.body, text: htmlToText(plain.body) };
+    const serverLinks = (plain.body.match(/<a\b[^>]*href=/gi) || []).length;
+    const capturePromise = browser
+      ? browser.captureHome(plain.finalUrl).catch((error) => {
+          browserError = error instanceof Error ? error.message.slice(0, 160) : "unknown";
+          return null;
+        })
+      : Promise.resolve(null);
+    const earlyCrawl = serverLinks >= 10 || !browser ? crawlSite(serverHome, browser, deadline - 15_000).catch(() => null) : null;
+    const [capture, httpRedirect, securityTxt] = await Promise.all([capturePromise, checkHttpRedirect(finalUrl), checkSecurityTxt(finalUrl.origin)]);
+
     const mode = capture ? "browser" : "http";
     const setCookie = plain.headers["set-cookie"];
     const home = {
@@ -117,12 +132,12 @@ export default async function handler(req, res) {
       redirectChain: plain.chain,
       setCookies: Array.isArray(setCookie) ? setCookie : setCookie ? [setCookie] : [],
     };
-
-    const [crawl, httpRedirect, securityTxt] = await Promise.all([
-      crawlSite(home, capture ? browser : null, deadline - 15_000),
-      checkHttpRedirect(finalUrl),
-      checkSecurityTxt(finalUrl.origin),
-    ]);
+    // If the rendered page shows legal or contact links that the server HTML did not have
+    // (footers built by JavaScript), crawl again from the rendered page.
+    let crawl = earlyCrawl ? await earlyCrawl : null;
+    if (!crawl || (capture && legalLinks(capture.html).some((l) => !legalLinks(plain.body).includes(l)))) {
+      crawl = await crawlSite(home, capture ? browser : null, deadline - 15_000);
+    }
 
     const result = runChecks({ home, browser: capture, pages: crawl.pages, crawl, httpRedirect, securityTxt, trackerDb, mode, scannedAt: startedAt });
     const pagesFound = Object.entries(crawl.pages).filter(([, p]) => p).map(([kind, p]) => ({ kind, url: p.url, foundVia: p.foundVia, rendered: p.rendered }));
