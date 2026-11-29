@@ -5,6 +5,7 @@ const ALLOWED_SERVICES = new Set([
   "CV Building & Review",
   "Legal Consultation",
   "Legal Research & Drafting",
+  "DPDP Compliance Review",
 ]);
 const ALLOWED_CONTACT_METHODS = new Set(["Email", "WhatsApp"]);
 
