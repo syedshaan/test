@@ -417,10 +417,15 @@ export default function DpdpCheck() {
       } catch {
         throw new Error(response.status === 504 ? "The scan took too long. Please try again." : "The scan service is temporarily unavailable. Please try again.");
       }
-      if (!response.ok) throw new Error(result.error || "The scan failed.");
+      if (!response.ok || result.error) throw new Error(result.error || "The scan failed.");
       setReport(result);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "The scan failed.");
+      const dropped = e instanceof TypeError || /failed to fetch|network|load failed/i.test(String(e?.message));
+      setError(
+        dropped
+          ? "The connection was interrupted before the scan finished. This can happen on office networks, VPNs or weak connections during long scans. Please try again, or try from a different network."
+          : e instanceof Error ? e.message : "The scan failed."
+      );
     } finally {
       setBusy(false);
     }
