@@ -1,5 +1,5 @@
 {
-  "_comment": "Trackers missing from, or mis-categorised in, DuckDuckGo Tracker Radar. Entries here override Tracker Radar for the same domain. group: advertising | marketing | analytics | session_replay | social | functional Performance and error monitoring (New Relic, Sentry, Datadog, mPulse) is treated as functional.",
+  "_comment": "Overrides DuckDuckGo Tracker Radar for the same domain (product names and corrected categories). pathRules classify specific URL paths on shared domains. group: advertising | marketing | analytics | session_replay | social | functional",
   "trackers": {
     "clarity.ms": {
       "owner": "Microsoft Clarity",
@@ -368,6 +368,268 @@
     "analytics.google.com": {
       "owner": "Google Analytics",
       "group": "analytics"
+    },
+    "fonts.googleapis.com": {
+      "owner": "Google Fonts",
+      "group": "functional"
+    },
+    "fonts.gstatic.com": {
+      "owner": "Google Fonts",
+      "group": "functional"
+    },
+    "ajax.googleapis.com": {
+      "owner": "Google Hosted Libraries",
+      "group": "functional"
+    },
+    "maps.googleapis.com": {
+      "owner": "Google Maps",
+      "group": "functional"
+    },
+    "maps.gstatic.com": {
+      "owner": "Google Maps",
+      "group": "functional"
+    },
+    "storage.googleapis.com": {
+      "owner": "Google Cloud Storage",
+      "group": "functional"
+    },
+    "translate.googleapis.com": {
+      "owner": "Google Translate",
+      "group": "functional"
+    },
+    "www.gstatic.com": {
+      "owner": "Google (static content)",
+      "group": "functional"
+    },
+    "gstatic.com": {
+      "owner": "Google (static content)",
+      "group": "functional"
+    },
+    "apis.google.com": {
+      "owner": "Google Sign-In / APIs",
+      "group": "functional"
+    },
+    "accounts.google.com": {
+      "owner": "Google Sign-In",
+      "group": "functional"
+    },
+    "www.google.com": {
+      "owner": "Google (search / reCAPTCHA)",
+      "group": "functional"
+    },
+    "google.com": {
+      "owner": "Google",
+      "group": "functional"
+    },
+    "recaptcha.net": {
+      "owner": "Google reCAPTCHA",
+      "group": "functional"
+    },
+    "googletagmanager.com": {
+      "owner": "Google Tag Manager",
+      "group": "analytics"
+    },
+    "doubleclick.net": {
+      "owner": "Google Ads (DoubleClick)",
+      "group": "advertising"
+    },
+    "googleadservices.com": {
+      "owner": "Google Ads",
+      "group": "advertising"
+    },
+    "googlesyndication.com": {
+      "owner": "Google AdSense",
+      "group": "advertising"
+    },
+    "googletagservices.com": {
+      "owner": "Google Ad Manager",
+      "group": "advertising"
+    },
+    "imasdk.googleapis.com": {
+      "owner": "Google IMA (video ads)",
+      "group": "advertising"
+    },
+    "youtube.com": {
+      "owner": "YouTube",
+      "group": "social"
+    },
+    "youtube-nocookie.com": {
+      "owner": "YouTube (privacy-enhanced)",
+      "group": "functional"
+    },
+    "ytimg.com": {
+      "owner": "YouTube",
+      "group": "functional"
+    },
+    "cloudflare.com": {
+      "owner": "Cloudflare (CDN / security)",
+      "group": "functional"
+    },
+    "cdnjs.cloudflare.com": {
+      "owner": "Cloudflare cdnjs (CDN)",
+      "group": "functional"
+    },
+    "cloudflare.net": {
+      "owner": "Cloudflare (CDN)",
+      "group": "functional"
+    },
+    "cloudflareinsights.com": {
+      "owner": "Cloudflare Web Analytics (cookieless)",
+      "group": "functional"
+    },
+    "challenges.cloudflare.com": {
+      "owner": "Cloudflare Turnstile",
+      "group": "functional"
+    },
+    "linkedin.com": {
+      "owner": "LinkedIn",
+      "group": "advertising"
+    },
+    "licdn.com": {
+      "owner": "LinkedIn",
+      "group": "advertising"
+    },
+    "ads.linkedin.com": {
+      "owner": "LinkedIn Ads",
+      "group": "advertising"
+    },
+    "px.ads.linkedin.com": {
+      "owner": "LinkedIn Insight Tag",
+      "group": "advertising"
+    },
+    "crwdcntrl.net": {
+      "owner": "Lotame",
+      "group": "advertising"
+    },
+    "lotame.com": {
+      "owner": "Lotame",
+      "group": "advertising"
+    },
+    "eyeota.net": {
+      "owner": "Eyeota",
+      "group": "advertising"
+    },
+    "bluekai.com": {
+      "owner": "Oracle BlueKai",
+      "group": "advertising"
+    },
+    "demdex.net": {
+      "owner": "Adobe Audience Manager",
+      "group": "advertising"
+    },
+    "omtrdc.net": {
+      "owner": "Adobe Analytics",
+      "group": "analytics"
+    },
+    "adnxs.com": {
+      "owner": "Xandr (Microsoft)",
+      "group": "advertising"
+    },
+    "bat.bing.com": {
+      "owner": "Microsoft Advertising (Bing UET)",
+      "group": "advertising"
+    },
+    "creativecdn.com": {
+      "owner": "RTB House",
+      "group": "advertising"
+    },
+    "jsdelivr.net": {
+      "owner": "jsDelivr (CDN)",
+      "group": "functional"
+    },
+    "unpkg.com": {
+      "owner": "unpkg (CDN)",
+      "group": "functional"
+    },
+    "pinimg.com": {
+      "owner": "Pinterest",
+      "group": "social"
+    },
+    "mfilterit.net": {
+      "owner": "mFilterIt (ad fraud detection)",
+      "group": "advertising"
+    },
+    "mfilterit.com": {
+      "owner": "mFilterIt (ad fraud detection)",
+      "group": "advertising"
+    },
+    "cloudfront.net": {
+      "owner": "Amazon CloudFront (CDN)",
+      "group": "functional"
+    },
+    "akamaized.net": {
+      "owner": "Akamai (CDN)",
+      "group": "functional"
+    },
+    "fastly.net": {
+      "owner": "Fastly (CDN)",
+      "group": "functional"
+    },
+    "amazonaws.com": {
+      "owner": "Amazon Web Services",
+      "group": "functional"
+    },
+    "azureedge.net": {
+      "owner": "Azure CDN",
+      "group": "functional"
+    },
+    "googleusercontent.com": {
+      "owner": "Google (hosted content)",
+      "group": "functional"
+    },
+    "artfut.com": {
+      "owner": "Admitad / artfut (affiliate tracking)",
+      "group": "advertising"
+    },
+    "admitad.com": {
+      "owner": "Admitad (affiliate tracking)",
+      "group": "advertising"
+    },
+    "cuelinks.com": {
+      "owner": "Cuelinks (affiliate)",
+      "group": "advertising"
+    },
+    "vcommission.com": {
+      "owner": "vCommission (affiliate)",
+      "group": "advertising"
+    },
+    "optimizely.com": {
+      "owner": "Optimizely",
+      "group": "analytics"
+    },
+    "vwo.com": {
+      "owner": "VWO",
+      "group": "analytics"
+    },
+    "visualwebsiteoptimizer.com": {
+      "owner": "VWO",
+      "group": "analytics"
     }
-  }
+  },
+  "pathRules": [
+    {
+      "domain": "google.com",
+      "pattern": "/(pagead|ads|ccm/collect|adsense)",
+      "owner": "Google Ads",
+      "group": "advertising"
+    },
+    {
+      "domain": "google.co.in",
+      "pattern": "/(pagead|ads|ccm/collect)",
+      "owner": "Google Ads",
+      "group": "advertising"
+    },
+    {
+      "domain": "facebook.com",
+      "pattern": "/tr",
+      "owner": "Meta Pixel",
+      "group": "advertising"
+    },
+    {
+      "domain": "linkedin.com",
+      "pattern": "/(px|li/track|collect)",
+      "owner": "LinkedIn Insight Tag",
+      "group": "advertising"
+    }
+  ]
 }
