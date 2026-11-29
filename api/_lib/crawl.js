@@ -7,7 +7,11 @@ import { normaliseUrl, safeFetch, htmlToText, titleOf } from "./net.js";
 
 const MAX_PAGES = Number(process.env.DPDP_MAX_PAGES) || 25;
 const MAX_SITEMAP_URLS = 3000;
-const CONCURRENCY = 5;
+const CONCURRENCY = 6;
+// Legal pages and sitemaps get shorter timeouts than the homepage so one slow page
+// cannot hold up the scan.
+const PAGE_TIMEOUT_MS = 25_000;
+const SITEMAP_TIMEOUT_MS = 20_000;
 
 export const PAGE_TYPES = [
   {
@@ -130,7 +134,7 @@ async function sitemapUrls(origin, log) {
   const urls = [];
   const sitemaps = new Set([`${origin}/sitemap.xml`]);
   try {
-    const robots = await safeFetch(normaliseUrl(`${origin}/robots.txt`));
+    const robots = await safeFetch(normaliseUrl(`${origin}/robots.txt`), { timeout: SITEMAP_TIMEOUT_MS });
     log.push({ url: `${origin}/robots.txt`, status: robots.status, result: robots.status === 200 ? "read" : "not available" });
     if (robots.status === 200) for (const m of robots.body.matchAll(/^\s*sitemap:\s*(\S+)/gim)) sitemaps.add(m[1]);
   } catch {
@@ -138,27 +142,31 @@ async function sitemapUrls(origin, log) {
   }
   const queue = [...sitemaps].slice(0, 5);
   const seen = new Set();
-  while (queue.length && urls.length < MAX_SITEMAP_URLS && seen.size < 12) {
-    const sm = queue.shift();
-    if (seen.has(sm)) continue;
-    seen.add(sm);
+  const readOne = async (sm) => {
     const url = normaliseUrl(sm);
-    if (!url) continue;
+    if (!url) return [];
     try {
-      const res = await safeFetch(url);
+      const res = await safeFetch(url, { timeout: SITEMAP_TIMEOUT_MS });
       log.push({ url: sm, status: res.status, result: res.status === 200 ? "sitemap read" : "not available" });
-      if (res.status !== 200) continue;
+      if (res.status !== 200) return [];
       const locs = [...res.body.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)].map((m) => m[1].replace(/&amp;/g, "&"));
       if (/<sitemapindex/i.test(res.body)) {
         // Prefer child sitemaps that look like pages / legal / static content.
         locs.sort((a, b) => Number(/page|legal|static|policy|misc|main/i.test(b)) - Number(/page|legal|static|policy|misc|main/i.test(a)));
         queue.push(...locs.slice(0, 6));
-      } else {
-        urls.push(...locs);
+        return [];
       }
+      return locs;
     } catch {
       log.push({ url: sm, status: 0, result: "failed" });
+      return [];
     }
+  };
+  // Sitemaps are read four at a time.
+  while (queue.length && urls.length < MAX_SITEMAP_URLS && seen.size < 12) {
+    const batch = queue.splice(0, 4).filter((sm) => !seen.has(sm));
+    batch.forEach((sm) => seen.add(sm));
+    for (const locs of await Promise.all(batch.map(readOne))) urls.push(...locs);
   }
   const site = siteOf(new URL(origin).hostname);
   return urls.filter((u) => {
@@ -193,7 +201,7 @@ function rank(type, candidate) {
 }
 
 async function fetchPage(url, browser) {
-  const res = await safeFetch(url);
+  const res = await safeFetch(url, { timeout: PAGE_TIMEOUT_MS });
   const type = String(res.headers["content-type"] || "");
   let page = {
     url: res.finalUrl,
