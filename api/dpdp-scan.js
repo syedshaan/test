@@ -39,13 +39,32 @@ async function checkSecurityTxt(origin) {
   }
 }
 
-function fetchErrorResponse(res, error) {
+function fetchErrorMessage(error) {
   const code = error?.code || error?.message;
-  if (code === "BLOCKED_ADDRESS") return sendJson(res, 400, { error: "That address points to a private or reserved network and cannot be scanned." });
-  if (code === "ENOTFOUND") return sendJson(res, 400, { error: "We could not find that website. Check the address and try again." });
-  if (code === "TIMEOUT") return sendJson(res, 504, { error: "The website took too long to respond." });
+  if (code === "BLOCKED_ADDRESS") return "That address points to a private or reserved network and cannot be scanned.";
+  if (code === "ENOTFOUND") return "We could not find that website. Check the address and try again.";
+  if (code === "TIMEOUT") return "The website took too long to respond.";
   console.error("[dpdp-scan] fetch failed:", typeof code === "string" ? code : "unknown");
-  return sendJson(res, 502, { error: "We could not load that website." });
+  return "We could not load that website.";
+}
+
+// A scan can take a minute or more. Some networks, proxies and VPNs drop a connection
+// that is silent for that long, so the response starts at once and a space is sent every
+// few seconds. JSON allows leading whitespace, so the client parses the final body as usual.
+// Because the status is already 200, errors after this point are sent as { error } bodies.
+function startKeepAlive(res) {
+  res.status(200);
+  res.setHeader("Content-Type", "application/json");
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.write(" ");
+  const timer = setInterval(() => {
+    if (!res.writableEnded) res.write(" ");
+  }, 5000);
+  return (body) => {
+    clearInterval(timer);
+    if (!res.writableEnded) res.end(JSON.stringify(body));
+  };
 }
 
 export default async function handler(req, res) {
@@ -64,15 +83,16 @@ export default async function handler(req, res) {
 
   const startedAt = new Date();
   const deadline = Date.now() + TOTAL_BUDGET_MS;
+  const finish = startKeepAlive(res);
 
   let plain;
   try {
     plain = await safeFetch(url);
   } catch (error) {
-    return fetchErrorResponse(res, error);
+    return finish({ error: fetchErrorMessage(error) });
   }
-  if (plain.status >= 400) return sendJson(res, 502, { error: `The website returned HTTP ${plain.status}, so it could not be scanned.` });
-  if (!/html/i.test(String(plain.headers["content-type"] || ""))) return sendJson(res, 400, { error: "That address did not return a web page." });
+  if (plain.status >= 400) return finish({ error: `The website returned HTTP ${plain.status}, so it could not be scanned.` });
+  if (!/html/i.test(String(plain.headers["content-type"] || ""))) return finish({ error: "That address did not return a web page." });
 
   const finalUrl = new URL(plain.finalUrl);
   const browser = await openBrowser();
@@ -107,7 +127,7 @@ export default async function handler(req, res) {
     const result = runChecks({ home, browser: capture, pages: crawl.pages, crawl, httpRedirect, securityTxt, trackerDb, mode, scannedAt: startedAt });
     const pagesFound = Object.entries(crawl.pages).filter(([, p]) => p).map(([kind, p]) => ({ kind, url: p.url, foundVia: p.foundVia, rendered: p.rendered }));
 
-    return sendJson(res, 200, {
+    return finish({
       reportId: reportId(plain.finalUrl, startedAt),
       scannerVersion: SCANNER_VERSION,
       url: plain.finalUrl,
@@ -148,6 +168,9 @@ export default async function handler(req, res) {
       penalties: DPDP_PENALTIES,
       sources: DPDP_SOURCES,
     });
+  } catch (error) {
+    console.error("[dpdp-scan] scan failed:", error instanceof Error ? error.message : "unknown");
+    return finish({ error: "The scan failed unexpectedly. Please try again." });
   } finally {
     if (browser) await browser.close();
   }
