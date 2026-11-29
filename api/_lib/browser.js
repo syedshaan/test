@@ -8,7 +8,10 @@
 
 import { hostIsPublic, USER_AGENT } from "./net.js";
 
-const SETTLE_MS = Number(process.env.DPDP_BROWSER_SETTLE_MS) || 4000;
+const SETTLE_MS = Number(process.env.DPDP_BROWSER_SETTLE_MS) || 8000;
+// Separate clean visits to the homepage. Some trackers (data brokers, ad tags) load late,
+// only on scroll, or only on some visits, so results from all passes are combined.
+const PASSES = Math.max(1, Number(process.env.DPDP_BROWSER_PASSES) || 2);
 const NAV_TIMEOUT_MS = Number(process.env.DPDP_BROWSER_TIMEOUT_MS) || 60_000;
 
 async function launch() {
@@ -48,8 +51,8 @@ function makeGuard() {
   };
 }
 
-async function preparePage(browser, guard, { lightweight = false } = {}) {
-  const page = await browser.newPage();
+async function preparePage(target, guard, { lightweight = false } = {}) {
+  const page = await target.newPage();
   await page.setUserAgent(USER_AGENT.replace("compatible; ", "Windows NT 10.0; Win64; x64; ") + " Chrome/130 Safari/537.36");
   await page.setViewport({ width: 1366, height: 900 });
   await page.setRequestInterception(true);
@@ -115,48 +118,112 @@ function readStorage() {
   return { localStorage: dump(window.localStorage), sessionStorage: dump(window.sessionStorage) };
 }
 
-async function captureHome(browser, guard, url) {
-  const { page, blockedRequests } = await preparePage(browser, guard);
-  const requests = [];
-  const start = Date.now();
-  page.on("request", (r) => {
-    requests.push({ url: r.url(), type: r.resourceType(), method: r.method(), t: Date.now() - start });
-  });
-  page.on("response", (res) => {
-    const entry = requests.find((r) => r.url === res.url() && r.status === undefined);
-    if (entry) entry.status = res.status();
-  });
+// Scrolls down in steps without clicking, so lazy-loaded tags fire. Scrolling is not
+// consent, so anything that loads is still "before consent".
+async function slowScroll(page) {
+  await page.evaluate(async () => {
+    const step = Math.max(400, Math.floor(window.innerHeight * 0.8));
+    const max = Math.min(document.body?.scrollHeight || 0, 20000);
+    for (let y = 0; y < max; y += step) {
+      window.scrollTo(0, y);
+      await new Promise((r) => setTimeout(r, 350));
+    }
+    window.scrollTo(0, 0);
+  }).catch(() => {});
+}
 
-  const cdp = await page.createCDPSession();
-  await cdp.send("Network.enable");
-
-  const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT_MS });
+async function capturePass(browser, guard, url, pass) {
+  const context = await browser.createBrowserContext();
   try {
-    await page.waitForNetworkIdle({ idleTime: 1000, timeout: 15_000 });
-  } catch {
-    // busy pages never go idle; settle time below still applies
-  }
-  await new Promise((r) => setTimeout(r, SETTLE_MS));
+    const { page, blockedRequests } = await preparePage(context, guard);
+    const requests = [];
+    const start = Date.now();
+    page.on("request", (r) => requests.push({ url: r.url(), type: r.resourceType(), method: r.method(), t: Date.now() - start, pass }));
+    page.on("response", (res) => {
+      const entry = requests.find((r) => r.url === res.url() && r.status === undefined);
+      if (entry) entry.status = res.status();
+    });
+    const cdp = await page.createCDPSession();
+    await cdp.send("Network.enable");
 
-  const { cookies } = await cdp.send("Network.getAllCookies");
-  const [html, banner, storage, finalUrl] = await Promise.all([
-    page.content(),
-    page.evaluate(detectBanner).catch(() => ({ found: false })),
-    page.evaluate(readStorage).catch(() => ({ localStorage: [], sessionStorage: [] })),
-    page.url(),
-  ]);
-  const text = await page.evaluate(() => document.body?.innerText || "").catch(() => "");
-  await page.close();
+    const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT_MS });
+    try {
+      await page.waitForNetworkIdle({ idleTime: 1500, timeout: 20_000 });
+    } catch {
+      // busy pages never go idle; the settle time below still applies
+    }
+    // The banner is read before scrolling, as a first-time visitor would see it.
+    const banner = await page.evaluate(detectBanner).catch(() => ({ found: false }));
+    await slowScroll(page);
+    await new Promise((r) => setTimeout(r, SETTLE_MS));
+    try {
+      await page.waitForNetworkIdle({ idleTime: 1500, timeout: 10_000 });
+    } catch {
+      // continue
+    }
+
+    const { cookies } = await cdp.send("Network.getAllCookies");
+    const [html, storage, finalUrl, text] = await Promise.all([
+      page.content(),
+      page.evaluate(readStorage).catch(() => ({ localStorage: [], sessionStorage: [] })),
+      page.url(),
+      page.evaluate(() => document.body?.innerText || "").catch(() => ""),
+    ]);
+    await page.close();
+    return {
+      finalUrl,
+      status: response?.status() || 0,
+      headers: response?.headers() || {},
+      html,
+      text: text.replace(/\s+/g, " ").trim(),
+      requests,
+      blockedRequests,
+      cookies,
+      storage,
+      banner,
+      loadMs: Date.now() - start,
+    };
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
+async function captureHome(browser, guard, url) {
+  const passes = [];
+  for (let i = 1; i <= PASSES; i += 1) {
+    try {
+      passes.push(await capturePass(browser, guard, url, i));
+    } catch (error) {
+      if (!passes.length && i === PASSES) throw error;
+    }
+  }
+  if (!passes.length) throw new Error("No browser pass completed");
+  const first = passes[0];
+
+  const cookieMap = new Map();
+  for (const p of passes) {
+    for (const c of p.cookies) {
+      const key = `${c.name}|${c.domain}|${c.path}`;
+      const prev = cookieMap.get(key);
+      cookieMap.set(key, { ...c, seenIn: [...(prev?.seenIn || []), p.requests[0]?.pass || 1] });
+    }
+  }
+  const storageKeys = (kind) => {
+    const map = new Map();
+    for (const p of passes) for (const s of p.storage[kind]) map.set(s.key, s);
+    return [...map.values()];
+  };
 
   return {
-    finalUrl,
-    status: response?.status() || 0,
-    headers: response?.headers() || {},
-    html,
-    text: text.replace(/\s+/g, " ").trim(),
-    requests,
-    blockedRequests,
-    cookies: cookies.map((c) => ({
+    finalUrl: first.finalUrl,
+    status: first.status,
+    headers: first.headers,
+    html: passes.reduce((a, p) => (p.html.length > a.length ? p.html : a), ""),
+    text: passes.reduce((a, p) => (p.text.length > a.length ? p.text : a), ""),
+    requests: passes.flatMap((p) => p.requests),
+    blockedRequests: passes.flatMap((p) => p.blockedRequests),
+    passes: passes.length,
+    cookies: [...cookieMap.values()].map((c) => ({
       name: c.name,
       domain: c.domain,
       path: c.path,
@@ -164,10 +231,11 @@ async function captureHome(browser, guard, url) {
       secure: c.secure,
       httpOnly: c.httpOnly,
       sameSite: c.sameSite || "",
+      seenIn: [...new Set(c.seenIn)],
     })),
-    storage,
-    banner,
-    loadMs: Date.now() - start,
+    storage: { localStorage: storageKeys("localStorage"), sessionStorage: storageKeys("sessionStorage") },
+    banner: passes.find((p) => p.banner.found)?.banner || first.banner,
+    loadMs: passes.reduce((a, p) => a + p.loadMs, 0),
   };
 }
 
