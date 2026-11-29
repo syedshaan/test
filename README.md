@@ -243,3 +243,45 @@ environment and redeploy after changing it.
 The endpoint retries transient network failures and Gemini 429/5xx responses
 up to two times with short exponential backoff. Persistent quota or service
 errors still require waiting or checking the Gemini project limits/status.
+
+## DPDP Check (website scanner)
+
+`/dpdp-check` scans a public website for indicators of readiness under the Digital Personal Data
+Protection Act, 2023 and the DPDP Rules, 2025. `/dpdp-guide` is a plain-language guide.
+
+**How it works:** `api/dpdp-scan.js` fetches the homepage and, in parallel, finds the privacy notice,
+terms, cookie policy, contact/grievance and sign-up/login pages (homepage links first, then common
+paths). It also tests the HTTP-to-HTTPS redirect and `/.well-known/security.txt`, and reads the cookies set
+on first load. `api/_lib/dpdp-checks.js` then runs about 70 checks in 12 groups, each citing its section
+or rule and the maximum penalty:
+
+- Applicability and governing law (s. 3, s. 44(2) repeal of IT Act s. 43A / SPDI, GDPR-only notices)
+- Notice: s. 5 and Rule 3 (standalone, itemised data, purposes, withdrawal link, Board complaint, plain
+  language, Eighth Schedule languages, legacy consents under s. 5(2))
+- Consent: ss. 6–7 and Rule 4 (implied consent, pre-ticked and bundled boxes, notice at forms, easy
+  withdrawal, no "legitimate interests", Consent Managers, consent records)
+- Cookies and tracking (25 trackers, consent tool and script gating, reject option, cookies set before
+  consent, session-replay tools)
+- Rights: ss. 11–14 and Rule 14 (access, correction/erasure, nomination, request method and identifiers,
+  response time of no more than 90 days, account deletion)
+- Contact and grievance: ss. 8(9)–(10), 13 and Rule 9
+- Security and breaches: ss. 8(5)–(6) and Rules 6–7 (HTTPS, redirect, HSTS, CSP, other headers, mixed
+  content, form transport, cookie flags, version disclosure, security.txt, breach process)
+- Retention: s. 8(7)–(8), Rule 8 and Third Schedule
+- Children and persons with disability: s. 9, Rules 10–12
+- Processors, sharing and transfers: ss. 8(1)–(2), 11(1)(b), 16 and Rule 15
+- Accountability and Significant Data Fiduciaries: ss. 8(3)–(4), 10 and Rule 13
+- Related laws: CERT-In Directions 2022, Consumer Protection (E-Commerce) Rules 2020, IT Intermediary
+  Rules 2021
+
+Obligations that cannot be seen from public pages are returned as "Verify internally" items, so the report
+covers every requirement. Reports can be downloaded as .docx or printed to PDF (`src/dpdp-report.js`).
+
+**Safety:** only http/https on ports 80/443; credentials in URLs are rejected; every resolved IP is checked
+at connect time (blocks localhost, private, link-local/metadata, CGNAT, multicast and IPv6 local ranges,
+including after redirects); max 4 redirects, 8 s timeout per request, 1.5 MB response cap; same-origin
+requests only; 10 scans per IP per hour (uses Upstash when `UPSTASH_REDIS_REST_URL` /
+`UPSTASH_REDIS_REST_TOKEN` are set, otherwise a per-instance memory limit). No new env vars are required.
+
+**Limits:** keyword and pattern matching on server-rendered HTML only. It cannot see JavaScript-rendered
+content, consent records, contracts or internal controls. Results are indicators, not legal conclusions.
